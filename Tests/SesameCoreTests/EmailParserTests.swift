@@ -122,4 +122,36 @@ struct EmailParserTests {
         #expect(parsed.body == "123456")
         #expect(VerificationCodeParser.extractCode(from: parsed.combinedText, sender: parsed.from) == "123456")
     }
+
+    @Test("Skips attachment parts and exposes HTML fallback when text/plain is placeholder")
+    func skipsAttachmentsAndExposesHTMLFallback() {
+        let rfc822 = """
+        From: Service <no-reply@example.com>\r
+        Subject: Sign in\r
+        Content-Type: multipart/mixed; boundary="MIX"\r
+        \r
+        --MIX\r
+        Content-Type: text/plain; charset=utf-8\r
+        Content-Disposition: attachment; filename="note.txt"\r
+        \r
+        Verification code: 000000\r
+        --MIX\r
+        Content-Type: multipart/alternative; boundary="ALT"\r
+        \r
+        --ALT\r
+        Content-Type: text/plain; charset=utf-8\r
+        \r
+        Please view this email in HTML.\r
+        --ALT\r
+        Content-Type: text/html; charset=utf-8\r
+        \r
+        <html><body><p>Your verification code is 654987</p></body></html>\r
+        --ALT--\r
+        --MIX--\r
+        """
+        let parsed = EmailParser.parseRFC822(data: Data(rfc822.utf8))
+        #expect(VerificationCodeParser.extractCode(from: parsed.combinedText, sender: parsed.from) == nil)
+        #expect(parsed.fallbackCombinedText != nil)
+        #expect(VerificationCodeParser.extractCode(from: parsed.fallbackCombinedText ?? "", sender: parsed.from) == "654987")
+    }
 }

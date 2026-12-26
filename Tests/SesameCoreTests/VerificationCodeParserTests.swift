@@ -94,6 +94,19 @@ struct VerificationCodeParserTests {
         #expect(VerificationCodeParser.extractCode(from: "code ref 550e8400-e29b-41d4-a716-446655440000") == nil)
     }
 
+    @Test("Does not swallow Chinese text following a URL")
+    func chineseTextAfterURL() {
+        let message = "【某平台】请访问https://example.com，您的验证码是123456，5分钟内有效。"
+        #expect(VerificationCodeParser.extractCode(from: message) == "123456")
+    }
+
+    @Test("Validates custom regex syntax")
+    func validatesRegexSyntax() {
+        #expect(VerificationCodeParser.validateRegex(#"\d{6}"#) == nil)
+        #expect(VerificationCodeParser.validateRegex("") == nil)
+        #expect(VerificationCodeParser.validateRegex("[unclosed") != nil)
+    }
+
     @Test("Falls back to default regex when custom regex is invalid")
     func invalidCustomRegexFallsBack() {
         var config = AppConfig.default

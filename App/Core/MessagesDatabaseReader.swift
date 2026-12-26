@@ -76,10 +76,14 @@ public final class MessagesDatabaseReader: Sendable {
         }
         defer { sqlite3_finalize(statement) }
 
-        if sqlite3_step(statement) == SQLITE_ROW {
-            return sqlite3_column_int64(statement, 0)
+        let stepCode = sqlite3_step(statement)
+        guard stepCode == SQLITE_ROW else {
+            throw MessagesDatabaseError.stepFailed(
+                code: stepCode,
+                message: String(cString: sqlite3_errmsg(db))
+            )
         }
-        return 0
+        return sqlite3_column_int64(statement, 0)
     }
 
     public func fetchMessages(afterRowID: Int64, limit: Int = 20) throws -> MessageFetchBatch {

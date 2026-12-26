@@ -5,7 +5,8 @@ public enum VerificationCodeParser {
     private static let maxContentLength = 32_768
 
     private static let noisePatterns: [String] = [
-        #"https?://\S+"#,
+        // Limit URLs to ASCII URL characters so Chinese text/punctuation after a URL is preserved.
+        #"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"#,
         #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
         #"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"#,
         #"\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b"#,
@@ -20,6 +21,17 @@ public enum VerificationCodeParser {
 
     private static let defaultCompiledCodeRegex: NSRegularExpression? =
         try? NSRegularExpression(pattern: AppConfig.defaultCodeRegex, options: [])
+
+    public static func validateRegex(_ pattern: String) -> String? {
+        let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            _ = try NSRegularExpression(pattern: trimmed, options: [])
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
 
     public static func isSenderAllowed(sender: String?, config: AppConfig) -> Bool {
         let blocklist = config.senderBlocklist
@@ -65,8 +77,9 @@ public enum VerificationCodeParser {
             return nil
         }
 
-        let candidateRegex = compileCodeRegex(pattern: config.codeRegex)
-        guard let candidateRegex else {
+        let trimmedPattern = config.codeRegex.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCustomRegex = !trimmedPattern.isEmpty && trimmedPattern != AppConfig.defaultCodeRegex
+        guard let candidateRegex = compileCodeRegex(pattern: trimmedPattern) else {
             return nil
         }
 
@@ -84,7 +97,7 @@ public enum VerificationCodeParser {
             guard hasValidTokenBoundaries(in: nsMasked, range: range) else { continue }
 
             let code = nsOriginal.substring(with: range)
-            guard isValidCandidate(code) else { continue }
+            guard isValidCandidate(code, isCustomRegex: isCustomRegex) else { continue }
 
             for keywordRange in keywordRanges {
                 let (distance, isAfter) = boundaryDistance(from: range, to: keywordRange)
@@ -102,8 +115,7 @@ public enum VerificationCodeParser {
     }
 
     private static func compileCodeRegex(pattern: String) -> NSRegularExpression? {
-        let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty, let custom = try? NSRegularExpression(pattern: trimmed, options: []) {
+        if !pattern.isEmpty, let custom = try? NSRegularExpression(pattern: pattern, options: []) {
             return custom
         }
         return defaultCompiledCodeRegex
@@ -194,12 +206,15 @@ public enum VerificationCodeParser {
         (unit >= 0x30 && unit <= 0x39) || isASCIILetter(unit)
     }
 
-    private static func isValidCandidate(_ code: String) -> Bool {
+    private static func isValidCandidate(_ code: String, isCustomRegex: Bool) -> Bool {
         guard code.contains(where: { $0.isASCII && $0.isNumber }) else {
             return false
         }
         if code.hasPrefix("-") || code.hasSuffix("-") {
             return false
+        }
+        if isCustomRegex {
+            return true
         }
         if code.filter({ $0 == "-" }).count > 1 {
             return false

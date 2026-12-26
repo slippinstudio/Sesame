@@ -4,17 +4,25 @@ public struct ParsedEmail: Equatable, Sendable {
     public let subject: String
     public let from: String
     public let body: String
+    public let htmlFallbackBody: String
 
-    public init(subject: String, from: String, body: String) {
+    public init(subject: String, from: String, body: String, htmlFallbackBody: String = "") {
         self.subject = subject
         self.from = from
         self.body = body
+        self.htmlFallbackBody = htmlFallbackBody
     }
 
     public var combinedText: String {
         if subject.isEmpty { return body }
         if body.isEmpty { return subject }
         return "\(subject)\n\(body)"
+    }
+
+    public var fallbackCombinedText: String? {
+        guard !htmlFallbackBody.isEmpty, htmlFallbackBody != body else { return nil }
+        if subject.isEmpty { return htmlFallbackBody }
+        return "\(subject)\n\(htmlFallbackBody)"
     }
 }
 
@@ -47,13 +55,15 @@ public enum EmailParser {
         let contentType = headers["content-type"] ?? "text/plain; charset=utf-8"
         let transferEncoding = headers["content-transfer-encoding"] ?? "7bit"
 
-        let plainBody = extractBestBody(
+        let extracted = extractBestBody(
             contentType: contentType,
             transferEncoding: transferEncoding,
             bodyData: bodyData
-        ) ?? ""
+        )
+        let primary = (extracted.plain ?? extracted.htmlFallback ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = (extracted.plain != nil ? extracted.htmlFallback ?? "" : "").trimmingCharacters(in: .whitespacesAndNewlines)
 
-        return ParsedEmail(subject: subject, from: from, body: plainBody.trimmingCharacters(in: .whitespacesAndNewlines))
+        return ParsedEmail(subject: subject, from: from, body: primary, htmlFallbackBody: fallback)
     }
 
     private static func stripEMLXFraming(_ data: Data) -> Data {
@@ -126,28 +136,38 @@ public enum EmailParser {
         contentType: String,
         transferEncoding: String,
         bodyData: Data
-    ) -> String? {
+    ) -> (plain: String?, htmlFallback: String?) {
         let lowerType = contentType.lowercased()
 
         if lowerType.contains("multipart/"), let boundary = extractParameter("boundary", from: contentType) {
             let delimiterData = Data("--\(boundary)".utf8)
             let parts = splitMultipartBody(bodyData, boundary: delimiterData)
+            var plainResult: String?
             var htmlFallback: String?
 
             for part in parts {
                 let (partHeaders, partBody) = splitHeadersAndBody(data: part)
+                let disposition = (partHeaders["content-disposition"] ?? "").lowercased()
+                if disposition.contains("attachment") {
+                    continue
+                }
+
                 let partType = partHeaders["content-type"] ?? "text/plain; charset=utf-8"
                 let partEncoding = partHeaders["content-transfer-encoding"] ?? "7bit"
                 let partLowerType = partType.lowercased()
 
                 if partLowerType.contains("multipart/") {
-                    if let nested = extractBestBody(contentType: partType, transferEncoding: partEncoding, bodyData: partBody) {
-                        return nested
+                    let nested = extractBestBody(contentType: partType, transferEncoding: partEncoding, bodyData: partBody)
+                    if plainResult == nil, let nestedPlain = nested.plain {
+                        plainResult = nestedPlain
                     }
-                } else if partLowerType.contains("text/plain") {
+                    if htmlFallback == nil, let nestedHTML = nested.htmlFallback {
+                        htmlFallback = nestedHTML
+                    }
+                } else if partLowerType.contains("text/plain") && plainResult == nil {
                     let decoded = decodeBody(partBody, contentType: partType, transferEncoding: partEncoding)
                     if !decoded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        return decoded
+                        plainResult = decoded
                     }
                 } else if partLowerType.contains("text/html") && htmlFallback == nil {
                     let decodedHTML = decodeBody(partBody, contentType: partType, transferEncoding: partEncoding)
@@ -157,14 +177,14 @@ public enum EmailParser {
                     }
                 }
             }
-            return htmlFallback
+            return (plainResult, htmlFallback)
         }
 
         let decoded = decodeBody(bodyData, contentType: contentType, transferEncoding: transferEncoding)
         if lowerType.contains("text/html") {
-            return stripHTML(decoded)
+            return (nil, stripHTML(decoded))
         }
-        return decoded
+        return (decoded, nil)
     }
 
     private static func splitMultipartBody(_ data: Data, boundary: Data) -> [Data] {
@@ -297,16 +317,14 @@ public enum EmailParser {
     }
 
     private static func decodeText(_ data: Data, charset: String) -> String {
-        if charset.contains("gbk") || charset.contains("gb2312") || charset.contains("gb18030") {
-            let cfEncoding = CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
-            let nsEncoding = CFStringConvertEncodingToNSStringEncoding(cfEncoding)
-            if let str = String(data: data, encoding: String.Encoding(rawValue: nsEncoding)) {
-                return str
-            }
-        }
-        if charset.contains("iso-8859-1") || charset.contains("latin") {
-            if let str = String(data: data, encoding: .isoLatin1) {
-                return str
+        let trimmed = charset.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            let cfEncoding = CFStringConvertIANACharSetNameToEncoding(trimmed as CFString)
+            if cfEncoding != kCFStringEncodingInvalidId {
+                let nsEncoding = CFStringConvertEncodingToNSStringEncoding(cfEncoding)
+                if let str = String(data: data, encoding: String.Encoding(rawValue: nsEncoding)) {
+                    return str
+                }
             }
         }
         if let str = String(data: data, encoding: .utf8) {
