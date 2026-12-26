@@ -11,31 +11,22 @@ struct PermissionStatus: Equatable, Sendable {
 }
 
 enum PermissionManager {
-    static func currentStatus(customMailDirectory: String? = nil) -> PermissionStatus {
+    static func currentStatus() -> PermissionStatus {
         PermissionStatus(
-            fullDiskAccess: hasFullDiskAccess(customMailDirectory: customMailDirectory),
+            fullDiskAccess: hasFullDiskAccess(),
             accessibility: hasAccessibilityAccess(prompt: false)
         )
     }
 
-    static func hasFullDiskAccess(customMailDirectory: String? = nil) -> Bool {
-        let reader = MessagesDatabaseReader()
-        if FileManager.default.fileExists(atPath: reader.databaseURL.path) {
-            return reader.canOpen()
-        }
-
-        if let custom = customMailDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !custom.isEmpty {
-            let expanded = (custom as NSString).expandingTildeInPath
-            if FileManager.default.fileExists(atPath: expanded) {
-                return (try? FileManager.default.contentsOfDirectory(atPath: expanded)) != nil
-            }
+    static func hasFullDiskAccess() -> Bool {
+        if MessagesDatabaseReader().canOpen() {
+            return true
         }
 
         let mailDir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mail", isDirectory: true)
-        if FileManager.default.fileExists(atPath: mailDir.path) {
-            return (try? FileManager.default.contentsOfDirectory(atPath: mailDir.path)) != nil
+        if (try? FileManager.default.contentsOfDirectory(atPath: mailDir.path)) != nil {
+            return true
         }
 
         // Fallback for fresh Macs where neither Messages nor Mail has initialized local stores yet.

@@ -8,6 +8,7 @@ actor MailMonitorService {
     }
 
     private var watcher: FSEventsWatcher?
+    private var isStarted = false
     private var processedFiles: [String: FileFingerprint] = [:]
     private var config: AppConfig
     private let onCodeDetected: @Sendable (VerificationCodeEvent) -> Void
@@ -36,22 +37,28 @@ actor MailMonitorService {
         let previousPath = config.effectiveMailDirectory.path
         config = newConfig
         let newPath = newConfig.effectiveMailDirectory.path
-        if watcher != nil && previousPath != newPath {
+        if isStarted && (watcher == nil || previousPath != newPath) {
             restart()
         }
     }
 
     func start() {
+        isStarted = true
         restart()
     }
 
     func stop() {
+        isStarted = false
+        stopWatcher()
+    }
+
+    private func stopWatcher() {
         watcher?.stop()
         watcher = nil
     }
 
     private func restart() {
-        stop()
+        stopWatcher()
         let mailDir = config.effectiveMailDirectory.path
         let fm = FileManager.default
         guard fm.fileExists(atPath: mailDir) else {
@@ -79,13 +86,59 @@ actor MailMonitorService {
         let now = Date()
         pruneProcessedFiles(now: now)
 
-        for path in paths where path.hasSuffix(".emlx") && !path.hasSuffix(".partial.emlx") {
-            if Self.excludedMailboxFragments.contains(where: { path.contains($0) }) {
+        let fm = FileManager.default
+        var candidateFiles = Set<String>()
+
+        for path in paths {
+            if path.hasSuffix(".emlx") && !path.hasSuffix(".partial.emlx") {
+                if !Self.isExcludedMailboxPath(path) {
+                    candidateFiles.insert(path)
+                }
+                continue
+            }
+
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+                continue
+            }
+            let dirPathWithSlash = path.hasSuffix("/") ? path : path + "/"
+            if Self.isExcludedMailboxPath(dirPathWithSlash) {
+                continue
+            }
+
+            let enumerator = fm.enumerator(
+                at: URL(fileURLWithPath: path, isDirectory: true),
+                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            )
+            while let fileURL = enumerator?.nextObject() as? URL {
+                guard let values = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey]) else {
+                    continue
+                }
+                if values.isDirectory == true {
+                    if Self.isExcludedMailboxPath(fileURL.path + "/") {
+                        enumerator?.skipDescendants()
+                    }
+                    continue
+                }
+                let filePath = fileURL.path
+                guard filePath.hasSuffix(".emlx"), !filePath.hasSuffix(".partial.emlx") else {
+                    continue
+                }
+                if let modDate = values.contentModificationDate,
+                   now.timeIntervalSince(modDate) <= Self.maxFileAgeSeconds {
+                    candidateFiles.insert(filePath)
+                }
+            }
+        }
+
+        for path in candidateFiles {
+            if Self.isExcludedMailboxPath(path) {
                 continue
             }
             let url = URL(fileURLWithPath: path)
-            guard FileManager.default.fileExists(atPath: path) else { continue }
-            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+            guard fm.fileExists(atPath: path) else { continue }
+            guard let attrs = try? fm.attributesOfItem(atPath: path),
                   let modDate = attrs[.modificationDate] as? Date,
                   let size = attrs[.size] as? UInt64 else {
                 continue
@@ -106,6 +159,10 @@ actor MailMonitorService {
                 processedFiles[path] = FileFingerprint(size: size, modifiedAt: modDate, processedAt: now)
             }
         }
+    }
+
+    private static func isExcludedMailboxPath(_ path: String) -> Bool {
+        excludedMailboxFragments.contains(where: { path.contains($0) })
     }
 
     private func processEmailFile(at url: URL) -> Bool {

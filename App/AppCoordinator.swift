@@ -56,6 +56,8 @@ final class AppCoordinator {
     private var mailMonitor: MailMonitorService?
     private var floatingPanelController: FloatingCodePanelController?
     private var activeInputTask: Task<Void, Never>?
+    private var configSyncTask: Task<Void, Never>?
+    private var configRevision: UInt64 = 0
     private var lastEventByCode: [String: Date] = [:]
 
     private static let dedupeWindowSeconds: TimeInterval = 10
@@ -73,7 +75,7 @@ final class AppCoordinator {
         self.config = loadedConfig
         self.updateController = resolvedUpdater
         self.canCheckForUpdates = resolvedUpdater.canCheckForUpdates
-        self.permissionStatus = PermissionManager.currentStatus(customMailDirectory: loadedConfig.customMailDirectory)
+        self.permissionStatus = PermissionManager.currentStatus()
         self.launchAtLoginEnabled = LaunchAtLoginService.isEnabled
 
         resolvedUpdater.onCanCheckForUpdatesChanged = { [weak self] canCheck in
@@ -88,6 +90,9 @@ final class AppCoordinator {
     }
 
     func stop() {
+        configRevision &+= 1
+        configSyncTask?.cancel()
+        configSyncTask = nil
         activeInputTask?.cancel()
         activeInputTask = nil
         let messages = messageMonitor
@@ -103,7 +108,7 @@ final class AppCoordinator {
 
     func refreshPermissions() {
         let previous = permissionStatus
-        let updated = PermissionManager.currentStatus(customMailDirectory: config.customMailDirectory)
+        let updated = PermissionManager.currentStatus()
         permissionStatus = updated
         // SMAppService is the single source of truth for Login Items.
         launchAtLoginEnabled = LaunchAtLoginService.isEnabled
@@ -168,10 +173,16 @@ final class AppCoordinator {
             AppLogger.shared.error("Failed to save config: \(error.localizedDescription)")
         }
 
-        let messages = messageMonitor
-        let mail = mailMonitor
-        Task {
+        configRevision &+= 1
+        let targetRevision = configRevision
+        let previousTask = configSyncTask
+        configSyncTask = Task { @MainActor [weak self] in
+            await previousTask?.value
+            guard let self, self.configRevision == targetRevision else { return }
+            let messages = self.messageMonitor
+            let mail = self.mailMonitor
             await messages?.updateConfig(updated)
+            guard self.configRevision == targetRevision else { return }
             await mail?.updateConfig(updated)
         }
         syncMonitors()
