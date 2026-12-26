@@ -35,6 +35,8 @@ final class AppCoordinator {
     var launchAtLoginEnabled: Bool = LaunchAtLoginService.isEnabled
     var isMonitoringPaused = false
     var canCheckForUpdates = false
+    var automaticallyChecksForUpdates = false
+    var automaticallyDownloadsUpdates = false
 
     let metadata = ApplicationMetadata()
     let languageController = ApplicationLanguageController()
@@ -75,6 +77,8 @@ final class AppCoordinator {
         self.config = loadedConfig
         self.updateController = resolvedUpdater
         self.canCheckForUpdates = resolvedUpdater.canCheckForUpdates
+        self.automaticallyChecksForUpdates = resolvedUpdater.automaticallyChecksForUpdates
+        self.automaticallyDownloadsUpdates = resolvedUpdater.automaticallyDownloadsUpdates
         self.permissionStatus = PermissionManager.currentStatus()
         self.launchAtLoginEnabled = LaunchAtLoginService.isEnabled
 
@@ -160,6 +164,18 @@ final class AppCoordinator {
 
     func checkForUpdates() {
         updateController.checkForUpdates()
+    }
+
+    func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
+        guard updateController.isConfigured else { return }
+        updateController.automaticallyChecksForUpdates = enabled
+        automaticallyChecksForUpdates = updateController.automaticallyChecksForUpdates
+    }
+
+    func setAutomaticallyDownloadsUpdates(_ enabled: Bool) {
+        guard updateController.isConfigured else { return }
+        updateController.automaticallyDownloadsUpdates = enabled
+        automaticallyDownloadsUpdates = updateController.automaticallyDownloadsUpdates
     }
 
     func updateConfig(_ mutate: (inout AppConfig) -> Void) {

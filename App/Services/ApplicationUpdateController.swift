@@ -5,6 +5,8 @@ import Sparkle
 protocol ApplicationUpdating: AnyObject {
     var isConfigured: Bool { get }
     var canCheckForUpdates: Bool { get }
+    var automaticallyChecksForUpdates: Bool { get set }
+    var automaticallyDownloadsUpdates: Bool { get set }
     var onCanCheckForUpdatesChanged: ((Bool) -> Void)? { get set }
 
     func checkForUpdates()
@@ -50,6 +52,16 @@ final class ApplicationUpdateController: NSObject, ApplicationUpdating, SPUUpdat
 
     var canCheckForUpdates: Bool {
         isConfigured && updaterController?.updater.canCheckForUpdates == true
+    }
+
+    var automaticallyChecksForUpdates: Bool {
+        get { updaterController?.updater.automaticallyChecksForUpdates ?? false }
+        set { updaterController?.updater.automaticallyChecksForUpdates = newValue }
+    }
+
+    var automaticallyDownloadsUpdates: Bool {
+        get { updaterController?.updater.automaticallyDownloadsUpdates ?? false }
+        set { updaterController?.updater.automaticallyDownloadsUpdates = newValue }
     }
 
     func checkForUpdates() {

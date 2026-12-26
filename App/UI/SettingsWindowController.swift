@@ -4,6 +4,7 @@ import SwiftUI
 
 enum SettingsCategory: Int, CaseIterable, Identifiable {
     case general
+    case automation
     case rules
     case permissions
     case history
@@ -14,6 +15,7 @@ enum SettingsCategory: Int, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return String(localized: "settings.tab.general")
+        case .automation: return String(localized: "settings.tab.automation")
         case .rules: return String(localized: "settings.tab.rules")
         case .permissions: return String(localized: "settings.tab.permissions")
         case .history: return String(localized: "settings.tab.history")
@@ -24,6 +26,7 @@ enum SettingsCategory: Int, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: return "gearshape"
+        case .automation: return "bolt"
         case .rules: return "slider.horizontal.3"
         case .permissions: return "lock.shield"
         case .history: return "clock"
@@ -62,13 +65,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         let rootView = SettingsContentView(coordinator: coordinator, navigation: navigation)
         let hostingController = NSHostingController(rootView: rootView)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 520),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 540),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
         window.contentViewController = hostingController
-        window.setContentSize(NSSize(width: 520, height: 520))
+        window.setContentSize(NSSize(width: 420, height: 540))
         window.title = ""
         window.titleVisibility = .visible
         window.titlebarAppearsTransparent = true

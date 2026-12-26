@@ -12,6 +12,8 @@ struct SettingsContentView: View {
                 switch navigation.selectedCategory {
                 case .general:
                     GeneralSettingsSection(coordinator: coordinator)
+                case .automation:
+                    AutomationSettingsSection(coordinator: coordinator)
                 case .rules:
                     RulesSettingsSection(coordinator: coordinator)
                 case .permissions:
@@ -24,7 +26,7 @@ struct SettingsContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 520, height: 520)
+        .frame(width: 420, height: 540)
     }
 }
 
@@ -83,6 +85,7 @@ private struct GeneralSettingsSection: View {
                         ))
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .controlSize(.small)
                     }
                     Divider()
                     SettingsRow(title: "settings.language") {
@@ -92,7 +95,7 @@ private struct GeneralSettingsSection: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .fixedSize()
                         .onChange(of: selectedLanguage) { oldValue, newValue in
                             guard oldValue != newValue,
                                   newValue != coordinator.languageController.selectedLanguage else { return }
@@ -102,90 +105,38 @@ private struct GeneralSettingsSection: View {
                     }
                 }
 
-                SettingsCard(title: "settings.section.monitors") {
-                    SettingsRow(title: "settings.listen_messages") {
-                        Toggle("", isOn: binding(\.listenMessages))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
+                SettingsCard(title: "settings.section.updates") {
+                    SettingsRow(title: "settings.updates.auto_check") {
+                        Toggle("", isOn: Binding(
+                            get: { coordinator.automaticallyChecksForUpdates },
+                            set: { coordinator.setAutomaticallyChecksForUpdates($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .disabled(!coordinator.updateController.isConfigured)
                     }
                     Divider()
-                    SettingsRow(title: "settings.listen_mail") {
-                        Toggle("", isOn: binding(\.listenMail))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                    Divider()
-                    SettingsRow(title: "settings.custom_mail_dir") {
-                        HStack(spacing: 6) {
-                            Text(coordinator.config.customMailDirectory ?? coordinator.config.effectiveMailDirectory.path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .frame(maxWidth: 160, alignment: .trailing)
-                            Button("common.choose") {
-                                chooseMailDirectory()
-                            }
-                            if coordinator.config.customMailDirectory != nil {
-                                Button("common.reset") {
-                                    coordinator.updateConfig { $0.customMailDirectory = nil }
-                                }
-                            }
-                        }
+                    SettingsRow(title: "settings.updates.auto_download") {
+                        Toggle("", isOn: Binding(
+                            get: { coordinator.automaticallyDownloadsUpdates },
+                            set: { coordinator.setAutomaticallyDownloadsUpdates($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .disabled(!coordinator.updateController.isConfigured || !coordinator.automaticallyChecksForUpdates)
                     }
                 }
 
-                SettingsCard(title: "settings.section.automation") {
-                    SettingsRow(title: "settings.auto_copy") {
-                        Toggle("", isOn: binding(\.autoCopy))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                    Divider()
-                    SettingsRow(title: "settings.auto_paste") {
-                        Toggle("", isOn: binding(\.autoPaste))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                    Divider()
-                    SettingsRow(title: "settings.direct_input") {
-                        Toggle("", isOn: binding(\.directInput))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                    Divider()
-                    SettingsRow(title: "settings.restore_clipboard") {
-                        Toggle("", isOn: binding(\.restoreClipboard))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                    Divider()
-                    SettingsRow(title: "settings.auto_enter") {
-                        Toggle("", isOn: binding(\.autoEnter))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                }
-
-                SettingsCard(title: "settings.section.floating") {
-                    SettingsRow(title: "settings.floating_enabled") {
-                        Toggle("", isOn: binding(\.floatingWindowEnabled))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                    }
-                    Divider()
-                    SettingsRow(title: "settings.floating_timeout") {
-                        Stepper(
-                            "\(coordinator.config.floatingWindowTimeoutSeconds)s",
-                            value: binding(\.floatingWindowTimeoutSeconds),
-                            in: 10...300,
-                            step: 10
-                        )
-                        .frame(width: 110)
-                    }
+                if !coordinator.updateController.isConfigured {
+                    Text("settings.about.updates_unavailable")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
                 }
             }
-            .padding(20)
+            .padding(16)
         }
         .onAppear {
             selectedLanguage = coordinator.languageController.selectedLanguage
@@ -197,6 +148,122 @@ private struct GeneralSettingsSection: View {
             Button("common.later", role: .cancel) {}
         } message: {
             Text("settings.language.relaunch_message")
+        }
+    }
+}
+
+private struct AutomationSettingsSection: View {
+    @Bindable var coordinator: AppCoordinator
+
+    private static let presetTimeoutSeconds = [10, 15, 30, 60, 120, 180, 300]
+
+    private var timeoutOptions: [Int] {
+        let current = coordinator.config.floatingWindowTimeoutSeconds
+        return Self.presetTimeoutSeconds.contains(current)
+            ? Self.presetTimeoutSeconds
+            : (Self.presetTimeoutSeconds + [current]).sorted()
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SettingsCard(title: "settings.section.monitors") {
+                    SettingsRow(title: "settings.listen_messages") {
+                        Toggle("", isOn: binding(\.listenMessages))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    Divider()
+                    SettingsRow(title: "settings.listen_mail") {
+                        Toggle("", isOn: binding(\.listenMail))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    Divider()
+                    SettingsRow(title: "settings.custom_mail_dir") {
+                        let displayedPath = coordinator.config.customMailDirectory
+                            ?? coordinator.config.effectiveMailDirectory.path
+                        HStack(spacing: 6) {
+                            Text(displayedPath)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(displayedPath)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                            Button("common.choose") {
+                                chooseMailDirectory()
+                            }
+                            .controlSize(.small)
+                            if coordinator.config.customMailDirectory != nil {
+                                Button("common.reset") {
+                                    coordinator.updateConfig { $0.customMailDirectory = nil }
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+
+                SettingsCard(title: "settings.section.automation") {
+                    SettingsRow(title: "settings.auto_copy") {
+                        Toggle("", isOn: binding(\.autoCopy))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    Divider()
+                    SettingsRow(title: "settings.auto_paste") {
+                        Toggle("", isOn: binding(\.autoPaste))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    Divider()
+                    SettingsRow(title: "settings.direct_input") {
+                        Toggle("", isOn: binding(\.directInput))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    Divider()
+                    SettingsRow(title: "settings.restore_clipboard") {
+                        Toggle("", isOn: binding(\.restoreClipboard))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    Divider()
+                    SettingsRow(title: "settings.auto_enter") {
+                        Toggle("", isOn: binding(\.autoEnter))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                }
+
+                SettingsCard(title: "settings.section.floating") {
+                    SettingsRow(title: "settings.floating_enabled") {
+                        Toggle("", isOn: binding(\.floatingWindowEnabled))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    Divider()
+                    SettingsRow(title: "settings.floating_timeout") {
+                        Picker("", selection: binding(\.floatingWindowTimeoutSeconds)) {
+                            ForEach(timeoutOptions, id: \.self) { seconds in
+                                Text("\(seconds)s").tag(seconds)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+            }
+            .padding(16)
         }
     }
 
@@ -331,8 +398,25 @@ private struct RulesSettingsSection: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.top, 4)
-                        TextField("", text: $regexText)
-                            .font(.system(.body, design: .monospaced))
+                        TextEditor(text: $regexText)
+                            .font(.system(size: 12, design: .monospaced))
+                            .scrollContentBackground(.hidden)
+                            .padding(6)
+                            .frame(height: 58)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                            )
+                            .onChange(of: regexText) { _, newValue in
+                                let sanitized = newValue.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+                                if sanitized != newValue {
+                                    regexText = sanitized
+                                }
+                            }
                         if let regexError = VerificationCodeParser.validateRegex(regexText) {
                             Text("settings.rules.invalid_regex")
                                 .font(.caption)
@@ -350,23 +434,50 @@ private struct RulesSettingsSection: View {
                                 Text("settings.rules.allowlist").font(.caption).foregroundStyle(.secondary)
                                 TextEditor(text: $allowlistText)
                                     .font(.system(.caption, design: .monospaced))
+                                    .scrollContentBackground(.hidden)
+                                    .padding(4)
                                     .frame(height: 54)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.12)))
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                                    )
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("settings.rules.blocklist").font(.caption).foregroundStyle(.secondary)
                                 TextEditor(text: $blocklistText)
                                     .font(.system(.caption, design: .monospaced))
+                                    .scrollContentBackground(.hidden)
+                                    .padding(4)
                                     .frame(height: 54)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.12)))
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                                    )
                             }
                         }
 
                         Text("settings.rules.ignored_apps").font(.caption).foregroundStyle(.secondary)
                         TextEditor(text: $ignoredAppsText)
                             .font(.system(.caption, design: .monospaced))
-                            .frame(height: 40)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.12)))
+                            .scrollContentBackground(.hidden)
+                            .padding(4)
+                            .frame(height: 44)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color(nsColor: .textBackgroundColor).opacity(0.6))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                            )
                     }
                     .padding(.vertical, 8)
                 }
@@ -401,7 +512,7 @@ private struct RulesSettingsSection: View {
                     .padding(.vertical, 8)
                 }
             }
-            .padding(20)
+            .padding(16)
         }
         .task(id: testerTaskKey) {
             // Debounce and run regex evaluation off the main actor to avoid UI freezes on custom regexes.
@@ -559,7 +670,7 @@ private struct PermissionsSettingsSection: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
-            .padding(20)
+            .padding(16)
         }
         .onAppear {
             coordinator.refreshPermissions()
@@ -646,7 +757,7 @@ private struct HistorySettingsSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         }
-        .padding(20)
+        .padding(16)
     }
 }
 
@@ -692,6 +803,6 @@ private struct AboutSettingsSection: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(20)
+        .padding(16)
     }
 }
