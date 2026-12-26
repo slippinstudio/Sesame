@@ -23,8 +23,18 @@ final class FloatingCodePanelController {
         let activeID = presentationID
         dismissTask?.cancel()
 
+        let anchor = Self.focusedInputAnchor()
+        let arrowEdge: PopoverArrowEdge
+        if let anchor {
+            let belowFits = anchor.inputFrame.minY - 68 >= anchor.screen.visibleFrame.minY + 8
+            arrowEdge = belowFits ? .top : .bottom
+        } else {
+            arrowEdge = .none
+        }
+
         let contentView = FloatingCodeView(
             event: event,
+            arrowEdge: arrowEdge,
             onCopy: onCopy,
             onFill: { [weak self] in
                 onFill()
@@ -42,7 +52,7 @@ final class FloatingCodePanelController {
         panel.contentView = hostingView
         panel.setContentSize(hostingView.fittingSize)
 
-        positionPanel(panel)
+        positionPanel(panel, anchor: anchor, arrowEdge: arrowEdge)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
 
@@ -80,7 +90,7 @@ final class FloatingCodePanelController {
 
     private func makePanel() -> NonActivatingPanel {
         let panel = NonActivatingPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 256, height: 112),
+            contentRect: NSRect(x: 0, y: 0, width: 216, height: 56),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -104,26 +114,34 @@ final class FloatingCodePanelController {
         "AXTextArea",
     ]
 
-    static func hasFocusedTextInput() -> Bool {
+    private static func focusedInputAnchor() -> (inputFrame: CGRect, screen: NSScreen)? {
         guard let inputFrame = focusedInputFrameInAppKitCoordinates(),
-              let screen = NSScreen.screens.first(where: { $0.frame.intersects(inputFrame) }) ?? NSScreen.main else {
-            return false
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(inputFrame) }) ?? NSScreen.main,
+              inputFrame.height <= 160,
+              inputFrame.width <= screen.visibleFrame.width * 0.8 else {
+            return nil
         }
-        return inputFrame.height <= 160 && inputFrame.width <= screen.visibleFrame.width * 0.8
+        return (inputFrame, screen)
     }
 
-    private func positionPanel(_ panel: NSPanel) {
-        if let inputFrame = Self.focusedInputFrameInAppKitCoordinates(),
-           let screen = NSScreen.screens.first(where: { $0.frame.intersects(inputFrame) }) ?? NSScreen.main,
-           inputFrame.height <= 160,
-           inputFrame.width <= screen.visibleFrame.width * 0.8 {
-            let visible = screen.visibleFrame
-            let spacing: CGFloat = 8
-            var x = inputFrame.minX
-            var y = inputFrame.minY - panel.frame.height - spacing
+    static func hasFocusedTextInput() -> Bool {
+        focusedInputAnchor() != nil
+    }
 
-            if y < visible.minY + 8 {
-                y = inputFrame.maxY + spacing
+    private func positionPanel(
+        _ panel: NSPanel,
+        anchor: (inputFrame: CGRect, screen: NSScreen)?,
+        arrowEdge: PopoverArrowEdge
+    ) {
+        if let anchor, arrowEdge != .none {
+            let visible = anchor.screen.visibleFrame
+            let spacing: CGFloat = 4
+            var x = anchor.inputFrame.minX
+            var y: CGFloat
+            if arrowEdge == .top {
+                y = anchor.inputFrame.minY - panel.frame.height - spacing
+            } else {
+                y = anchor.inputFrame.maxY + spacing
             }
             x = min(max(x, visible.minX + 8), visible.maxX - panel.frame.width - 8)
             y = min(max(y, visible.minY + 8), visible.maxY - panel.frame.height - 8)
