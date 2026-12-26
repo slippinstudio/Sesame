@@ -111,9 +111,8 @@ jobs:
           test -d "$app/Contents/Frameworks/Sparkle.framework"
           linked_libraries='build/DerivedData-Release/linked-libraries.txt'
           otool -L "$binary" | tee "$linked_libraries"
-          unexpected_libraries="$(tail -n +2 "$linked_libraries" \
-            | awk '{ print $1 }' \
-            | grep -Ev '^(/System/Library/|/usr/lib/|@rpath/Sparkle\.framework/Versions/B/Sparkle$|Build/Products/|Sesame\.app)' || true)"
+          unexpected_libraries="$(awk '/^\t/ { print $1 }' "$linked_libraries" \
+            | grep -Ev '^(/System/Library/|/usr/lib/|@rpath/Sparkle\.framework/Versions/B/Sparkle$)' || true)"
           test -z "$unexpected_libraries"
 
   build-check:

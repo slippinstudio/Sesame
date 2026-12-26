@@ -16,9 +16,12 @@ function caskToken(version) {
 }
 
 function conflictingCasks(channel) {
-  const all = ['sesame', 'sesame@beta', 'sesame@alpha'];
+  const all = ['sesame', 'sesame@alpha', 'sesame@beta'];
   const current = caskToken({ channel });
-  return all.filter((item) => item !== current).map((item) => `"${item}"`).join(', ');
+  return all
+    .filter((item) => item !== current)
+    .map((item) => `    "${item}",`)
+    .join('\n');
 }
 
 export function renderCask(versionValue, sha256) {
@@ -33,12 +36,14 @@ export function renderCask(versionValue, sha256) {
 
   url "https://github.com/slippinstudio/Sesame/releases/download/v#{version}/Sesame.#{version}.dmg"
   name "Sesame"
-  desc "Native macOS menu-bar utility for verification code auto-extraction"
+  desc "Native menu-bar utility for verification code auto-extraction"
   homepage "https://github.com/slippinstudio/Sesame"
 
   auto_updates true
-  conflicts_with cask: [${conflictingCasks(version.channel)}]
-  depends_on macos: ">= :sonoma"
+  conflicts_with cask: [
+${conflictingCasks(version.channel)}
+  ]
+  depends_on macos: :sonoma
 
   app "Sesame.app"
 

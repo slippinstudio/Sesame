@@ -6,12 +6,22 @@ import { renderCask, updateAppcastDisplayVersion, validateCaskAdvance } from './
 const SHA = 'a'.repeat(64);
 
 test('renders universal Sonoma+ Homebrew Cask with conflicts and caveats', () => {
-  const cask = renderCask('0.1.0-beta.1', SHA);
-  assert.match(cask, /cask "sesame@beta"/);
-  assert.match(cask, /depends_on macos: ">= :sonoma"/);
-  assert.match(cask, /conflicts_with cask: \["sesame", "sesame@alpha"\]/);
-  assert.match(cask, /caveats <<~EOS/);
-  assert.doesNotMatch(cask, /depends_on arch:/);
+  const betaCask = renderCask('0.1.0-beta.1', SHA);
+  assert.match(betaCask, /cask "sesame@beta"/);
+  assert.match(betaCask, /depends_on macos: :sonoma/);
+  assert.doesNotMatch(betaCask, /desc ".*\bmacOS\b.*"/);
+  assert.match(
+    betaCask,
+    /conflicts_with cask: \[\n    "sesame",\n    "sesame@alpha",\n  \]/,
+  );
+  assert.match(betaCask, /caveats <<~EOS/);
+  assert.doesNotMatch(betaCask, /depends_on arch:/);
+
+  const stableCask = renderCask('0.1.0', SHA);
+  assert.match(
+    stableCask,
+    /conflicts_with cask: \[\n    "sesame@alpha",\n    "sesame@beta",\n  \]/,
+  );
 });
 
 test('prevents cask downgrade', () => {
