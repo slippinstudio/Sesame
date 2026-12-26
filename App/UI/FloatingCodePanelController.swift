@@ -104,8 +104,16 @@ final class FloatingCodePanelController {
         "AXTextArea",
     ]
 
+    static func hasFocusedTextInput() -> Bool {
+        guard let inputFrame = focusedInputFrameInAppKitCoordinates(),
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(inputFrame) }) ?? NSScreen.main else {
+            return false
+        }
+        return inputFrame.height <= 160 && inputFrame.width <= screen.visibleFrame.width * 0.8
+    }
+
     private func positionPanel(_ panel: NSPanel) {
-        if let inputFrame = focusedInputFrameInAppKitCoordinates(),
+        if let inputFrame = Self.focusedInputFrameInAppKitCoordinates(),
            let screen = NSScreen.screens.first(where: { $0.frame.intersects(inputFrame) }) ?? NSScreen.main,
            inputFrame.height <= 160,
            inputFrame.width <= screen.visibleFrame.width * 0.8 {
@@ -137,7 +145,7 @@ final class FloatingCodePanelController {
         panel.setFrameOrigin(origin)
     }
 
-    private func focusedInputFrameInAppKitCoordinates() -> CGRect? {
+    private static func focusedInputFrameInAppKitCoordinates() -> CGRect? {
         guard AXIsProcessTrusted() else { return nil }
         let systemWide = AXUIElementCreateSystemWide()
         var focusedRef: CFTypeRef?

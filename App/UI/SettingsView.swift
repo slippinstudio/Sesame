@@ -243,6 +243,7 @@ private struct RulesSettingsSection: View {
     @State private var sampleMessage = "【Sesame】用户15670006000登录验证码为：809198，5分钟内有效。"
     @State private var sampleSender = ""
     @State private var testerResult: String?
+    @State private var keywordSaveTask: Task<Void, Never>?
 
     var body: some View {
         ScrollView {
@@ -264,7 +265,7 @@ private struct RulesSettingsSection: View {
                                             commitKeywords()
                                         }
                                         .onChange(of: item.text) { _, _ in
-                                            commitKeywords()
+                                            scheduleKeywordCommit()
                                         }
                                 }
                                 .padding(.horizontal, 10)
@@ -332,13 +333,11 @@ private struct RulesSettingsSection: View {
                             .padding(.top, 4)
                         TextField("", text: $regexText)
                             .font(.system(.body, design: .monospaced))
-
-                        HStack {
-                            Spacer()
-                            Button("common.save") {
-                                saveRules()
-                            }
-                            .buttonStyle(.borderedProminent)
+                        if let regexError = VerificationCodeParser.validateRegex(regexText) {
+                            Text("settings.rules.invalid_regex")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .help(regexError)
                         }
                     }
                     .padding(.vertical, 8)
@@ -370,6 +369,15 @@ private struct RulesSettingsSection: View {
                             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.12)))
                     }
                     .padding(.vertical, 8)
+                }
+
+                HStack {
+                    Spacer()
+                    Button("common.save") {
+                        saveRules()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(VerificationCodeParser.validateRegex(regexText) != nil)
                 }
 
                 SettingsCard(title: "settings.rules.tester") {
@@ -454,7 +462,18 @@ private struct RulesSettingsSection: View {
         }
     }
 
+    private func scheduleKeywordCommit() {
+        keywordSaveTask?.cancel()
+        keywordSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            commitKeywords()
+        }
+    }
+
     private func commitKeywords() {
+        keywordSaveTask?.cancel()
+        keywordSaveTask = nil
         var seen = Set<String>()
         var cleaned: [String] = []
         for item in keywordItems {
@@ -482,15 +501,19 @@ private struct RulesSettingsSection: View {
     }
 
     private func saveRules() {
+        guard VerificationCodeParser.validateRegex(regexText) == nil else { return }
+        commitKeywords()
         let draft = draftConfig()
+        let normalizedRegex = draft.codeRegex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? AppConfig.defaultCodeRegex
+            : draft.codeRegex.trimmingCharacters(in: .whitespacesAndNewlines)
         coordinator.updateConfig { config in
-            config.codeRegex = draft.codeRegex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? AppConfig.defaultCodeRegex
-                : draft.codeRegex
+            config.codeRegex = normalizedRegex
             config.senderAllowlist = draft.senderAllowlist
             config.senderBlocklist = draft.senderBlocklist
             config.ignoredBundleIDs = draft.ignoredBundleIDs
         }
+        regexText = normalizedRegex
     }
 
     private func splitLines(_ text: String) -> [String] {
