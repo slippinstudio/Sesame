@@ -20,6 +20,7 @@ final class ClipboardAndInputService {
     private static let maxSnapshotItemBytes = 5 * 1024 * 1024 // 5 MB
 
     private var pendingRestoreSnapshot: PasteboardSnapshot?
+    private var pendingCopyChangeCount: Int?
     private var pendingRestoreTask: Task<Void, Never>?
 
     func isFrontmostAppIgnored(ignoredBundleIDs: [String]) -> Bool {
@@ -37,7 +38,8 @@ final class ClipboardAndInputService {
         let pasteboard = NSPasteboard.general
         if delay == nil {
             pendingRestoreSnapshot = nil
-        } else if pendingRestoreSnapshot == nil {
+            pendingCopyChangeCount = nil
+        } else if pendingRestoreSnapshot == nil || pasteboard.changeCount != pendingCopyChangeCount {
             pendingRestoreSnapshot = captureSnapshot(from: pasteboard)
         }
 
@@ -55,16 +57,20 @@ final class ClipboardAndInputService {
 
         if let delay, let snapshot = pendingRestoreSnapshot {
             let changeCountAfterCopy = pasteboard.changeCount
+            pendingCopyChangeCount = changeCountAfterCopy
             pendingRestoreTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 guard let self, !Task.isCancelled else { return }
                 defer {
                     self.pendingRestoreSnapshot = nil
+                    self.pendingCopyChangeCount = nil
                     self.pendingRestoreTask = nil
                 }
                 guard pasteboard.changeCount == changeCountAfterCopy else { return }
                 self.restoreSnapshot(snapshot, to: pasteboard)
             }
+        } else {
+            pendingCopyChangeCount = nil
         }
     }
 
