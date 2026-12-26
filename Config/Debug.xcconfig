@@ -1,0 +1,6 @@
+#include "Generated/Version.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = com.slippinstudio.Sesame
+PRODUCT_NAME = Sesame
+MACOSX_DEPLOYMENT_TARGET = 14.0
+APP_UPDATER_ENABLED = NO
+SPARKLE_PUBLIC_KEY =

@@ -1,0 +1,8 @@
+#include "Generated/Version.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = com.slippinstudio.Sesame
+PRODUCT_NAME = Sesame
+MACOSX_DEPLOYMENT_TARGET = 14.0
+ARCHS = arm64 x86_64
+// Local unsigned Release keeps updater off; release.yml overrides APP_UPDATER_ENABLED=YES.
+APP_UPDATER_ENABLED = NO
+SPARKLE_PUBLIC_KEY = cECkDolTYB2iHKAwrUATNhCSuAENnFxAjru0bbq6BDA=
