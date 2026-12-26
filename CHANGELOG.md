@@ -4,16 +4,19 @@ All notable changes to Sesame are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-27
+
 ### Added
 - Native Swift 6 menu-bar application targeting macOS 14.0 through macOS 27 (Universal `arm64` + `x86_64`).
-- Event-driven `FSEvents` monitoring for Messages (`chat.db`, `chat.db-wal`, `chat.db-shm`) and Apple Mail (with custom mail folder support).
-- In-process read-only SQLite reader with `attributedBody` decoding (`streamtyped` and keyed archive).
-- Improved verification code extraction masking URLs, emails, dates, phone numbers, and long numeric IDs before keyword distance matching.
-- Non-activating native `NSPanel` floating window supporting multiple displays and fullscreen Spaces.
-- Alcove-style settings window with General, Rules (including live tester and allowlist/blocklist), Permissions, History, and About tabs.
+- Event-driven `FSEvents` monitoring for Messages (`chat.db`, `chat.db-wal`, `chat.db-shm`) and Apple Mail (with custom mail folder support and directory rescanning).
+- In-process read-only SQLite3 reader with `attributedBody` decoding (`streamtyped` and keyed archive).
+- Improved verification code extraction masking URLs, emails, dates, phone numbers, and long numeric IDs before keyword distance matching, plus bounded multipart email parsing.
+- Safari-style native popover floating panel (`NSVisualEffectView` `.popover` material with dynamic caret edge) supporting multiple displays and fullscreen Spaces.
+- Compact Alcove-style settings window with 6 tabs: General (launch at login, language, automatic updates), Automation (sources, copy/paste/direct-input/restore/enter, floating panel), Rules (inline keyword editor, multiline regex editor, filters, live tester), Permissions (PermissionFlow guided onboarding), History, and About.
 - Eight-language localization (`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `de`, `fr`, `es`).
-- Sparkle 2.10.0 updater wiring (disabled by default until Ed25519 keys are provisioned).
-- Automated CI, Release, DMG (`dmgbuild`), and Homebrew tap / appcast workflows.
+- Sparkle 2.10.0 signed auto-updater integration with `beta`/`alpha`/`stable` channel support.
+- Automated CI, code-signed Release, DMG (`dmgbuild`), and Homebrew tap / appcast workflows.
 
-### Fixed
-- Avoided setting `NSStatusItem.button?.toolTip` so macOS never leaves an orphaned floating tooltip near the center of the screen.
+### Security
+- Skips concealed, transient, and auto-generated clipboard items when snapshotting so passwords and OTP codes are never restored without privacy markers.
+- Avoids setting `NSStatusItem.button?.toolTip` so macOS never leaves an orphaned floating tooltip near the center of the screen.
