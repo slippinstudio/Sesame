@@ -2,12 +2,12 @@
 
 ## 项目概述
 
-Sesame 是面向 **macOS 14.0 – macOS 27**（Universal `arm64 + x86_64`）的原生菜单栏验证码自动提取与填充工具，使用 Swift 6、SwiftUI 与 AppKit 构建，仅引入 `Sparkle 2.10.0` 用于应用更新。
+Sesame 是面向 **macOS 14.0 – macOS 27**（Universal `arm64 + x86_64`）的原生菜单栏验证码自动提取与填充工具，使用 Swift 6、SwiftUI 与 AppKit 构建，引入 `Sparkle 2.10.0`（应用更新）与锁定 commit `65434c9ae04dba97cf52c1dffbe3e4e62b547c82` 的 `PermissionFlow`（原生系统设置权限引导）。
 
 ## 仓库地图
 
 - `Package.swift`：纯逻辑库 `SesameCore`（`App/Core`）与测试目标 `SesameCoreTests`（`Tests/SesameCoreTests`）。
-- `Sesame.xcodeproj/`：Xcode 77 `PBXFileSystemSynchronizedRootGroup` 工程，链接 `Sparkle 2.10.0`。
+- `Sesame.xcodeproj/`：Xcode 77 `PBXFileSystemSynchronizedRootGroup` 工程，链接 `Sparkle 2.10.0` 与 `PermissionFlow`（commit `65434c9ae04dba97cf52c1dffbe3e4e62b547c82`）。
 - `Config/`：`Release/manifest.json`、`Generated/Version.xcconfig`、`Debug.xcconfig`、`Release.xcconfig`、`DMG/settings.py`。
 - `App/Core/`：纯 Swift 领域层（不依赖 UI）。
 - `App/Services/`：系统服务层（`FSEvents`、Messages/Mail 监听、剪贴板/输入、权限、开机自启、Sparkle 更新、语言切换）。
