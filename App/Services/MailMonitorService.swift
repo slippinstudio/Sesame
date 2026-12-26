@@ -1,0 +1,132 @@
+import Foundation
+
+actor MailMonitorService {
+    private struct FileFingerprint: Equatable {
+        let size: UInt64
+        let modifiedAt: Date
+        let processedAt: Date
+    }
+
+    private var watcher: FSEventsWatcher?
+    private var processedFiles: [String: FileFingerprint] = [:]
+    private var config: AppConfig
+    private let onCodeDetected: @Sendable (VerificationCodeEvent) -> Void
+
+    private static let maxFileAgeSeconds: TimeInterval = 90
+    private static let dedupeRetentionSeconds: TimeInterval = 600
+    private static let maxEmailFileSizeBytes: UInt64 = 5 * 1024 * 1024 // 5 MB
+
+    init(
+        config: AppConfig,
+        onCodeDetected: @escaping @Sendable (VerificationCodeEvent) -> Void
+    ) {
+        self.config = config
+        self.onCodeDetected = onCodeDetected
+    }
+
+    func updateConfig(_ newConfig: AppConfig) {
+        let previousPath = config.effectiveMailDirectory.path
+        config = newConfig
+        let newPath = newConfig.effectiveMailDirectory.path
+        if watcher != nil && previousPath != newPath {
+            restart()
+        }
+    }
+
+    func start() {
+        restart()
+    }
+
+    func stop() {
+        watcher?.stop()
+        watcher = nil
+    }
+
+    private func restart() {
+        stop()
+        let mailDir = config.effectiveMailDirectory.path
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: mailDir) else {
+            AppLogger.shared.warning("Mail directory does not exist: \(mailDir)")
+            return
+        }
+
+        let newWatcher = FSEventsWatcher(
+            paths: [mailDir],
+            latency: 0.5,
+            queueLabel: "com.slippinstudio.Sesame.mail.fsevents"
+        ) { [weak self] paths in
+            Task { await self?.handlePaths(paths) }
+        }
+
+        if newWatcher.start() {
+            watcher = newWatcher
+            AppLogger.shared.info("Mail monitor watching \(mailDir)")
+        } else {
+            AppLogger.shared.error("Failed to start FSEvents watcher for mail directory \(mailDir)")
+        }
+    }
+
+    private func handlePaths(_ paths: [String]) {
+        let now = Date()
+        pruneProcessedFiles(now: now)
+
+        for path in paths where path.hasSuffix(".emlx") && !path.hasSuffix(".partial.emlx") {
+            let url = URL(fileURLWithPath: path)
+            guard FileManager.default.fileExists(atPath: path) else { continue }
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                  let modDate = attrs[.modificationDate] as? Date,
+                  let size = attrs[.size] as? UInt64 else {
+                continue
+            }
+
+            if now.timeIntervalSince(modDate) > Self.maxFileAgeSeconds {
+                continue
+            }
+            if size > Self.maxEmailFileSizeBytes {
+                AppLogger.shared.info("Skipping oversized email file (\(size) bytes): \(url.lastPathComponent)")
+                continue
+            }
+            if let existing = processedFiles[path], existing.size == size && existing.modifiedAt == modDate {
+                continue
+            }
+
+            if processEmailFile(at: url) {
+                processedFiles[path] = FileFingerprint(size: size, modifiedAt: modDate, processedAt: now)
+            }
+        }
+    }
+
+    private func processEmailFile(at url: URL) -> Bool {
+        do {
+            let parsed = try EmailParser.parseEMLX(at: url)
+            let combined = parsed.combinedText
+            guard !combined.isEmpty else { return false }
+
+            if let code = VerificationCodeParser.extractCode(
+                from: combined,
+                sender: parsed.from,
+                config: config
+            ) {
+                let sender = parsed.from.isEmpty ? "Mail" : parsed.from
+                let previewSource = parsed.subject.isEmpty ? parsed.body : parsed.subject
+                let event = VerificationCodeEvent(
+                    code: code,
+                    source: .mail,
+                    sender: sender,
+                    preview: String(previewSource.prefix(120)),
+                    receivedAt: Date()
+                )
+                onCodeDetected(event)
+            }
+            return true
+        } catch {
+            AppLogger.shared.warning("Failed to parse email \(url.lastPathComponent): \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func pruneProcessedFiles(now: Date) {
+        processedFiles = processedFiles.filter { now.timeIntervalSince($0.value.processedAt) < Self.dedupeRetentionSeconds }
+    }
+}
