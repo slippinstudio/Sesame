@@ -6,6 +6,7 @@ struct ApplicationMetadata: Sendable {
     let name: String
     let version: String
     let build: String
+    let channel: String
     let copyright: String
 
     init(bundle: Bundle = .main) {
@@ -14,11 +15,14 @@ struct ApplicationMetadata: Sendable {
             ?? "Sesame"
         self.version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
         self.build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        self.channel = (bundle.object(forInfoDictionaryKey: "SesameUpdateChannel") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         self.copyright = "© 2026 SlippinDylan Studio"
     }
 
     var versionAndBuild: String {
-        "Version \(version) (\(build))"
+        let displayVersion = (!channel.isEmpty && channel != "stable") ? "\(version)-\(channel)" : version
+        return "\(displayVersion) (\(build))"
     }
 }
 
@@ -51,6 +55,7 @@ final class AppCoordinator {
     private var messageMonitor: MessageMonitorService?
     private var mailMonitor: MailMonitorService?
     private var floatingPanelController: FloatingCodePanelController?
+    private var activeInputTask: Task<Void, Never>?
     private var lastEventByCode: [String: Date] = [:]
 
     private static let dedupeWindowSeconds: TimeInterval = 10
@@ -68,7 +73,7 @@ final class AppCoordinator {
         self.config = loadedConfig
         self.updateController = resolvedUpdater
         self.canCheckForUpdates = resolvedUpdater.canCheckForUpdates
-        self.permissionStatus = PermissionManager.currentStatus()
+        self.permissionStatus = PermissionManager.currentStatus(customMailDirectory: loadedConfig.customMailDirectory)
         self.launchAtLoginEnabled = LaunchAtLoginService.isEnabled
 
         resolvedUpdater.onCanCheckForUpdatesChanged = { [weak self] canCheck in
@@ -83,6 +88,8 @@ final class AppCoordinator {
     }
 
     func stop() {
+        activeInputTask?.cancel()
+        activeInputTask = nil
         let messages = messageMonitor
         let mail = mailMonitor
         messageMonitor = nil
@@ -96,7 +103,7 @@ final class AppCoordinator {
 
     func refreshPermissions() {
         let previous = permissionStatus
-        let updated = PermissionManager.currentStatus()
+        let updated = PermissionManager.currentStatus(customMailDirectory: config.customMailDirectory)
         permissionStatus = updated
         // SMAppService is the single source of truth for Login Items.
         launchAtLoginEnabled = LaunchAtLoginService.isEnabled
@@ -113,6 +120,9 @@ final class AppCoordinator {
 
     func setLaunchAtLogin(_ enabled: Bool) {
         _ = LaunchAtLoginService.setEnabled(enabled)
+        if enabled && LaunchAtLoginService.requiresApproval {
+            LaunchAtLoginService.openSystemSettings()
+        }
         let actual = LaunchAtLoginService.isEnabled
         launchAtLoginEnabled = actual
         updateConfig { $0.launchAtLogin = actual }
@@ -177,8 +187,11 @@ final class AppCoordinator {
 
     func openLogFile() {
         let url = AppLogger.shared.logFileURL
-        if !FileManager.default.fileExists(atPath: url.path) {
-            AppLogger.shared.info("Log file opened")
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: url.path) {
+            let dir = url.deletingLastPathComponent()
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            fm.createFile(atPath: url.path, contents: nil)
         }
         NSWorkspace.shared.open(url)
     }
@@ -188,7 +201,7 @@ final class AppCoordinator {
             code: "482916",
             source: .test,
             sender: "Sesame",
-            preview: "Your test verification code is 482916.",
+            preview: "482916",
             receivedAt: Date()
         )
         showFloatingPanel(for: event)
@@ -247,14 +260,18 @@ final class AppCoordinator {
             return
         }
 
-        let canAutoPaste = config.autoPaste && PermissionManager.hasAccessibilityAccess(prompt: false)
-        if canAutoPaste {
+        let wantsAutoInput = config.autoPaste || config.directInput
+        let canAutoInput = wantsAutoInput
+            && PermissionManager.hasAccessibilityAccess(prompt: false)
+            && FloatingCodePanelController.hasFocusedTextInput()
+
+        if canAutoInput {
             performAutoInput(for: event.code)
         } else if config.autoCopy {
             inputService.copy(event.code, restoreAfter: nil)
         }
 
-        if config.floatingWindowEnabled && !canAutoPaste {
+        if config.floatingWindowEnabled && !canAutoInput {
             showFloatingPanel(for: event)
         }
     }
@@ -265,7 +282,8 @@ final class AppCoordinator {
         let restoreClipboard = config.restoreClipboard
         let autoEnter = config.autoEnter
 
-        Task { @MainActor in
+        activeInputTask?.cancel()
+        activeInputTask = Task { @MainActor in
             if directInput {
                 if autoCopy {
                     self.inputService.copy(code, restoreAfter: nil)
@@ -276,11 +294,13 @@ final class AppCoordinator {
                 let restoreDelay: TimeInterval? = restoreClipboard ? 1.5 : nil
                 self.inputService.copy(code, restoreAfter: restoreDelay)
                 try? await Task.sleep(nanoseconds: 35_000_000)
+                guard !Task.isCancelled else { return }
                 self.inputService.pasteCommandV()
             }
 
             if autoEnter {
                 try? await Task.sleep(nanoseconds: 220_000_000)
+                guard !Task.isCancelled else { return }
                 self.inputService.pressReturn()
             }
         }
@@ -307,16 +327,19 @@ final class AppCoordinator {
                 let directInput = self.config.directInput
                 let restoreClipboard = self.config.restoreClipboard
                 let autoEnter = self.config.autoEnter
-                Task { @MainActor in
+                self.activeInputTask?.cancel()
+                self.activeInputTask = Task { @MainActor in
                     if directInput {
                         await self.inputService.typeTextDirectly(event.code)
                     } else {
                         self.inputService.copy(event.code, restoreAfter: restoreClipboard ? 1.5 : nil)
                         try? await Task.sleep(nanoseconds: 35_000_000)
+                        guard !Task.isCancelled else { return }
                         self.inputService.pasteCommandV()
                     }
                     if autoEnter {
                         try? await Task.sleep(nanoseconds: 220_000_000)
+                        guard !Task.isCancelled else { return }
                         self.inputService.pressReturn()
                     }
                 }

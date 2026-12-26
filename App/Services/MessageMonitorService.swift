@@ -12,6 +12,7 @@ actor MessageMonitorService {
     private static let watchedFilenames: Set<String> = ["chat.db", "chat.db-wal", "chat.db-shm"]
     private static let batchSize = 20
     private static let maxBatchesPerCheck = 10
+    private static let maxMessageAgeSeconds: TimeInterval = 180
 
     init(
         config: AppConfig,
@@ -50,8 +51,9 @@ actor MessageMonitorService {
             queueLabel: "com.slippinstudio.Sesame.messages.fsevents"
         ) { [weak self] paths in
             let relevant = paths.contains { path in
-                let name = (path as NSString).lastPathComponent
-                return Self.watchedFilenames.contains(name)
+                let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+                let name = (trimmed as NSString).lastPathComponent
+                return Self.watchedFilenames.contains(name) || trimmed == messagesDir
             }
             if relevant {
                 Task { await self?.scheduleCheck() }
@@ -83,12 +85,24 @@ actor MessageMonitorService {
     }
 
     private func checkForNewMessages() {
-        guard var cursor = lastRowID else {
-            refreshBaselineIfNeeded()
+        if lastRowID == nil {
+            do {
+                let latest = try reader.latestRowID()
+                let lookbackStart = max(0, latest - 10)
+                let recentBatch = try reader.fetchMessages(afterRowID: lookbackStart, limit: 10)
+                emitFreshMessages(recentBatch.messages, maxAge: 60)
+                lastRowID = max(latest, recentBatch.maxScannedRowID)
+                AppLogger.shared.info("Messages monitor baselined via event at ROWID \(latest)")
+            } catch {
+                AppLogger.shared.warning("Messages monitor baseline failed: \(error.localizedDescription)")
+            }
             return
         }
 
+        guard var cursor = lastRowID else { return }
+
         do {
+            var hasMoreRemaining = false
             for _ in 0..<Self.maxBatchesPerCheck {
                 let batch = try reader.fetchMessages(afterRowID: cursor, limit: Self.batchSize)
                 if batch.maxScannedRowID > cursor {
@@ -96,33 +110,45 @@ actor MessageMonitorService {
                     lastRowID = cursor
                 }
 
-                for message in batch.messages {
-                    guard let code = VerificationCodeParser.extractCode(
-                        from: message.text,
-                        sender: message.sender,
-                        config: config
-                    ) else {
-                        continue
-                    }
+                emitFreshMessages(batch.messages, maxAge: Self.maxMessageAgeSeconds)
 
-                    let preview = String(message.text.prefix(120))
-                    let sender = message.sender.isEmpty ? "SMS" : message.sender
-                    let event = VerificationCodeEvent(
-                        code: code,
-                        source: .messages,
-                        sender: sender,
-                        preview: preview,
-                        receivedAt: message.date
-                    )
-                    onCodeDetected(event)
-                }
-
+                hasMoreRemaining = batch.hasMore
                 if !batch.hasMore {
                     break
                 }
             }
+            if hasMoreRemaining {
+                scheduleCheck()
+            }
         } catch {
             AppLogger.shared.warning("Messages monitor query failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func emitFreshMessages(_ messages: [RawMessage], maxAge: TimeInterval) {
+        let now = Date()
+        for message in messages {
+            guard now.timeIntervalSince(message.date) <= maxAge else {
+                continue
+            }
+            guard let code = VerificationCodeParser.extractCode(
+                from: message.text,
+                sender: message.sender,
+                config: config
+            ) else {
+                continue
+            }
+
+            let preview = String(message.text.prefix(120))
+            let sender = message.sender.isEmpty ? "SMS" : message.sender
+            let event = VerificationCodeEvent(
+                code: code,
+                source: .messages,
+                sender: sender,
+                preview: preview,
+                receivedAt: message.date
+            )
+            onCodeDetected(event)
         }
     }
 }

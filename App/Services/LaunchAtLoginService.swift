@@ -6,6 +6,14 @@ enum LaunchAtLoginService {
         SMAppService.mainApp.status == .enabled
     }
 
+    static var requiresApproval: Bool {
+        SMAppService.mainApp.status == .requiresApproval
+    }
+
+    static func openSystemSettings() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+
     @discardableResult
     static func setEnabled(_ enabled: Bool) -> Bool {
         do {
@@ -14,7 +22,8 @@ enum LaunchAtLoginService {
                     try SMAppService.mainApp.register()
                 }
             } else {
-                if SMAppService.mainApp.status == .enabled {
+                let status = SMAppService.mainApp.status
+                if status == .enabled || status == .requiresApproval {
                     try SMAppService.mainApp.unregister()
                 }
             }

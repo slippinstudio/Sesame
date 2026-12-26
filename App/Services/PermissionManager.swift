@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Darwin
 import Foundation
 
 struct PermissionStatus: Equatable, Sendable {
@@ -10,22 +11,40 @@ struct PermissionStatus: Equatable, Sendable {
 }
 
 enum PermissionManager {
-    static func currentStatus() -> PermissionStatus {
+    static func currentStatus(customMailDirectory: String? = nil) -> PermissionStatus {
         PermissionStatus(
-            fullDiskAccess: hasFullDiskAccess(),
+            fullDiskAccess: hasFullDiskAccess(customMailDirectory: customMailDirectory),
             accessibility: hasAccessibilityAccess(prompt: false)
         )
     }
 
-    static func hasFullDiskAccess() -> Bool {
+    static func hasFullDiskAccess(customMailDirectory: String? = nil) -> Bool {
         let reader = MessagesDatabaseReader()
         if FileManager.default.fileExists(atPath: reader.databaseURL.path) {
             return reader.canOpen()
         }
 
+        if let custom = customMailDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !custom.isEmpty {
+            let expanded = (custom as NSString).expandingTildeInPath
+            if FileManager.default.fileExists(atPath: expanded) {
+                return (try? FileManager.default.contentsOfDirectory(atPath: expanded)) != nil
+            }
+        }
+
         let mailDir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mail", isDirectory: true)
-        return (try? FileManager.default.contentsOfDirectory(atPath: mailDir.path)) != nil
+        if FileManager.default.fileExists(atPath: mailDir.path) {
+            return (try? FileManager.default.contentsOfDirectory(atPath: mailDir.path)) != nil
+        }
+
+        // Fallback for fresh Macs where neither Messages nor Mail has initialized local stores yet.
+        let fd = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
+        if fd >= 0 {
+            close(fd)
+            return true
+        }
+        return false
     }
 
     static func hasAccessibilityAccess(prompt: Bool = false) -> Bool {

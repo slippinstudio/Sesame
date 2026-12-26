@@ -4,9 +4,11 @@ import os
 
 private final class FSEventsCallbackBox: Sendable {
     let callback: FSEventsWatcher.Callback
+    let rootPaths: [String]
 
-    init(callback: @escaping FSEventsWatcher.Callback) {
+    init(callback: @escaping FSEventsWatcher.Callback, rootPaths: [String]) {
         self.callback = callback
+        self.rootPaths = rootPaths
     }
 }
 
@@ -41,7 +43,7 @@ final class FSEventsWatcher: Sendable {
         let alreadyRunning = streamAddress.withLock { $0 != 0 }
         guard !alreadyRunning else { return true }
 
-        let box = FSEventsCallbackBox(callback: callback)
+        let box = FSEventsCallbackBox(callback: callback, rootPaths: paths)
         let boxPointer = Unmanaged.passRetained(box).toOpaque()
         var context = FSEventStreamContext(
             version: 0,
@@ -58,17 +60,27 @@ final class FSEventsWatcher: Sendable {
             copyDescription: nil
         )
 
-        let handler: FSEventStreamCallback = { _, info, numEvents, eventPaths, _, _ in
+        let handler: FSEventStreamCallback = { _, info, numEvents, eventPaths, eventFlags, _ in
             guard let info else { return }
             let box = Unmanaged<FSEventsCallbackBox>.fromOpaque(info).takeUnretainedValue()
             let cfPaths = unsafeBitCast(eventPaths, to: CFArray.self)
             var paths: [String] = []
             paths.reserveCapacity(numEvents)
+            var requiresRescan = false
+            let rescanFlags = FSEventStreamEventFlags(
+                kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagHistoryDone
+            )
             for idx in 0..<numEvents {
+                if (eventFlags[idx] & rescanFlags) != 0 {
+                    requiresRescan = true
+                }
                 if let ptr = CFArrayGetValueAtIndex(cfPaths, idx) {
                     let cfStr = unsafeBitCast(ptr, to: CFString.self)
                     paths.append(cfStr as String)
                 }
+            }
+            if requiresRescan {
+                paths.append(contentsOf: box.rootPaths)
             }
             if !paths.isEmpty {
                 box.callback(paths)

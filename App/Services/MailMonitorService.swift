@@ -15,6 +15,14 @@ actor MailMonitorService {
     private static let maxFileAgeSeconds: TimeInterval = 90
     private static let dedupeRetentionSeconds: TimeInterval = 600
     private static let maxEmailFileSizeBytes: UInt64 = 5 * 1024 * 1024 // 5 MB
+    private static let excludedMailboxFragments: [String] = [
+        "/Sent Messages.mbox/",
+        "/Sent.mbox/",
+        "/Drafts.mbox/",
+        "/Trash.mbox/",
+        "/Junk.mbox/",
+        "/Deleted Messages.mbox/",
+    ]
 
     init(
         config: AppConfig,
@@ -72,6 +80,9 @@ actor MailMonitorService {
         pruneProcessedFiles(now: now)
 
         for path in paths where path.hasSuffix(".emlx") && !path.hasSuffix(".partial.emlx") {
+            if Self.excludedMailboxFragments.contains(where: { path.contains($0) }) {
+                continue
+            }
             let url = URL(fileURLWithPath: path)
             guard FileManager.default.fileExists(atPath: path) else { continue }
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
@@ -103,11 +114,19 @@ actor MailMonitorService {
             let combined = parsed.combinedText
             guard !combined.isEmpty else { return false }
 
-            if let code = VerificationCodeParser.extractCode(
+            let extracted = VerificationCodeParser.extractCode(
                 from: combined,
                 sender: parsed.from,
                 config: config
-            ) {
+            ) ?? parsed.fallbackCombinedText.flatMap {
+                VerificationCodeParser.extractCode(
+                    from: $0,
+                    sender: parsed.from,
+                    config: config
+                )
+            }
+
+            if let code = extracted {
                 let sender = parsed.from.isEmpty ? "Mail" : parsed.from
                 let previewSource = parsed.subject.isEmpty ? parsed.body : parsed.subject
                 let event = VerificationCodeEvent(

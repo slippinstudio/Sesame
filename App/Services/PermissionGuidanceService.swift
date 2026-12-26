@@ -9,6 +9,8 @@ final class PermissionGuidanceService {
     private var observers: Set<AnyCancellable> = []
     private var monitorTask: Task<Void, Never>?
 
+    private static let maxPollAttempts = 360 // 3 minutes at 500ms interval
+
     init() {
         let localeIdentifier = Bundle.main.preferredLocalizations.first ?? "en"
         self.controller = PermissionFlow.makeController(
@@ -55,8 +57,9 @@ final class PermissionGuidanceService {
     ) {
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in
-                self?.close()
+                guard let self else { return }
                 if checkGranted() {
+                    self.close()
                     onGranted?()
                 }
             }
@@ -72,7 +75,7 @@ final class PermissionGuidanceService {
             .store(in: &observers)
 
         monitorTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
+            for _ in 0..<Self.maxPollAttempts {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self, !Task.isCancelled else { return }
                 if checkGranted() {
@@ -81,6 +84,7 @@ final class PermissionGuidanceService {
                     return
                 }
             }
+            self?.close()
         }
     }
 }
