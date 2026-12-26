@@ -1,0 +1,318 @@
+name: Release
+
+on: # zizmor: ignore[dangerous-triggers] Accepts only successful push CI from this repository's main branch.
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - main
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan release
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.plan.outputs.publish || 'false' }}
+      version: ${{ steps.manifest.outputs.version }}
+      marketing_version: ${{ steps.manifest.outputs.marketing_version }}
+      channel: ${{ steps.manifest.outputs.channel }}
+      tag: ${{ steps.manifest.outputs.tag }}
+      prerelease: ${{ steps.manifest.outputs.prerelease }}
+      dmg_name: ${{ steps.manifest.outputs.dmg_name }}
+
+    steps:
+      - name: Checkout tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Read release manifest
+        id: manifest
+        run: node .github/scripts/release-manifest.mjs validate
+
+      - name: Check existing release
+        if: steps.manifest.outputs.release == 'true'
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.manifest.outputs.tag }}
+        run: |
+          if is_draft="$(gh release view "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json isDraft \
+            --jq '.isDraft' 2>/dev/null)"; then
+            if [[ "$is_draft" == 'true' ]]; then
+              echo 'exists=false' >> "$GITHUB_OUTPUT"
+              echo 'draft=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'exists=true' >> "$GITHUB_OUTPUT"
+              echo 'draft=false' >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo 'exists=false' >> "$GITHUB_OUTPUT"
+            echo 'draft=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate release request
+        if: steps.manifest.outputs.release == 'true' && steps.existing.outputs.exists == 'false'
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_TAG: ${{ steps.manifest.outputs.tag }}
+        run: |
+          visibility="$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq '.visibility')"
+          if [[ "$visibility" != 'PUBLIC' ]]; then
+            echo 'Sesame must be public before release publishing is enabled.' >&2
+            exit 1
+          fi
+          all_tags="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[].tag_name')"
+          published_tags="$(awk -v current="$CURRENT_TAG" '$0 != current' <<< "$all_tags")"
+          PUBLISHED_RELEASE_TAGS="$published_tags" \
+            node .github/scripts/release-manifest.mjs plan
+
+  release:
+    name: Build and publish DMG
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      MARKETING_VERSION: ${{ needs.plan.outputs.marketing_version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      DMG_NAME: ${{ needs.plan.outputs.dmg_name }}
+      TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+
+    steps:
+      - name: Checkout tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          persist-credentials: false
+
+      - name: Prepare release notes
+        run: |
+          release_notes_path="$RUNNER_TEMP/release-notes.md"
+          node .github/scripts/release-manifest.mjs notes > "$release_notes_path"
+          {
+            echo
+            echo '## Installation'
+            echo
+            echo "1. Open the DMG and drag \`Sesame.app\` to \`Applications\`."
+            echo '2. Remove the download quarantine attribute if Gatekeeper blocks first launch:'
+            echo
+            echo '   ```bash'
+            echo '   sudo xattr -rd com.apple.quarantine /Applications/Sesame.app'
+            echo '   ```'
+            echo
+            echo '> This Universal (arm64 + x86_64) build uses an Apple Development signature and is not notarized.'
+          } >> "$release_notes_path"
+
+      - name: Install Apple Development certificate
+        id: signing
+        env:
+          CERTIFICATES_P12: ${{ secrets.CERTIFICATES_P12 }}
+          CERTIFICATES_PASSWORD: ${{ secrets.CERTIFICATES_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${CERTIFICATES_P12:?Missing CERTIFICATES_P12 secret}"
+          : "${CERTIFICATES_PASSWORD:?Missing CERTIFICATES_PASSWORD secret}"
+
+          certificate_path="$RUNNER_TEMP/apple-development.p12"
+          signing_keychain_path="$RUNNER_TEMP/sesame-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$keychain_password"
+          umask 077
+
+          printf '%s' "$CERTIFICATES_P12" | base64 --decode > "$certificate_path"
+          test -s "$certificate_path"
+          security create-keychain -p "$keychain_password" "$signing_keychain_path"
+          security set-keychain-settings -lut 21600 "$signing_keychain_path"
+          security unlock-keychain -p "$keychain_password" "$signing_keychain_path"
+          security import "$certificate_path" \
+            -P "$CERTIFICATES_PASSWORD" \
+            -f pkcs12 \
+            -k "$signing_keychain_path" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "$keychain_password" \
+            "$signing_keychain_path"
+          security list-keychains -d user -s "$signing_keychain_path"
+
+          identity_line="$(security find-identity -v -p codesigning "$signing_keychain_path" \
+            | awk '/"Apple Development:/ && !found { print; found = 1 }')"
+          test -n "$identity_line"
+          signing_identity="$(awk '{ print $2 }' <<< "$identity_line")"
+          certificate_name="$(sed -E 's/^[^"]*"([^"]+)".*$/\1/' <<< "$identity_line")"
+          team_id="$(security find-certificate \
+            -c "$certificate_name" \
+            -p \
+            "$signing_keychain_path" \
+            | openssl x509 -noout -subject -nameopt RFC2253 \
+            | tr ',' '\n' \
+            | awk -F= '$1 == "OU" && !found { print $2; found = 1 }')"
+          [[ "$signing_identity" =~ ^[0-9A-Fa-f]{40}$ ]]
+          [[ "$team_id" =~ ^[A-Z0-9]{10}$ ]]
+
+          {
+            echo "identity=$signing_identity"
+            echo "team_id=$team_id"
+          } >> "$GITHUB_OUTPUT"
+          rm -f "$certificate_path"
+
+      - name: Build signed Universal app
+        env:
+          SIGNING_IDENTITY: ${{ steps.signing.outputs.identity }}
+          SIGNING_TEAM_ID: ${{ steps.signing.outputs.team_id }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SPARKLE_PUBLIC_KEY:?Missing SPARKLE_PUBLIC_KEY repository variable}"
+          xcodebuild build \
+            -project Sesame.xcodeproj \
+            -scheme Sesame \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            SESAME_UPDATE_CHANNEL="$CHANNEL" \
+            APP_UPDATER_ENABLED=YES \
+            SPARKLE_PUBLIC_KEY="$SPARKLE_PUBLIC_KEY" \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
+            DEVELOPMENT_TEAM="$SIGNING_TEAM_ID" \
+            PROVISIONING_PROFILE_SPECIFIER='' \
+            OTHER_CODE_SIGN_FLAGS="--keychain $RUNNER_TEMP/sesame-signing.keychain-db"
+
+      - name: Sign embedded Sparkle components
+        env:
+          SIGNING_IDENTITY: ${{ steps.signing.outputs.identity }}
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Sesame.app"
+          framework="$app/Contents/Frameworks/Sparkle.framework"
+          keychain="$RUNNER_TEMP/sesame-signing.keychain-db"
+          test -d "$framework"
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+            "$framework/Versions/B/XPCServices/Installer.xpc"
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+            --preserve-metadata=entitlements \
+            "$framework/Versions/B/XPCServices/Downloader.xpc"
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+            "$framework/Versions/B/Autoupdate"
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+            "$framework/Versions/B/Updater.app"
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+            "$framework"
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --preserve-metadata=entitlements --keychain "$keychain" "$app"
+
+      - name: Verify signed app
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Sesame.app"
+          binary="$app/Contents/MacOS/Sesame"
+          archs="$(lipo -archs "$binary")"
+          echo "$archs" | grep -qw arm64
+          echo "$archs" | grep -qw x86_64
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$MARKETING_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = '${{ github.run_number }}'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist")" = 'true'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SesameUpdateChannel' "$app/Contents/Info.plist")" = "$CHANNEL"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :AppUpdaterEnabled' "$app/Contents/Info.plist")" = 'YES'
+          codesign --verify --strict --all-architectures --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -q 'flags=.*runtime'
+
+      - name: Install dmgbuild
+        run: python3 -m pip install --upgrade --break-system-packages dmgbuild==1.6.7
+
+      - name: Package drag-to-install DMG
+        run: |
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Sesame.app"
+          python3 Scripts/create-dmg.py "$app" --output "$RUNNER_TEMP/$DMG_NAME" --title "Sesame $VERSION"
+
+      - name: Verify DMG
+        run: |
+          set -euo pipefail
+          mount_point="$RUNNER_TEMP/SesameDMG"
+          dmg_path="$RUNNER_TEMP/$DMG_NAME"
+          mkdir -p "$mount_point"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "$dmg_path"
+          cleanup_mount() { hdiutil detach "$mount_point" >/dev/null || true; }
+          trap cleanup_mount EXIT
+          test -d "$mount_point/Sesame.app"
+          test "$(readlink "$mount_point/Applications")" = '/Applications'
+          codesign --verify --strict --all-architectures "$mount_point/Sesame.app"
+          cleanup_mount
+          trap - EXIT
+
+      - name: Create or update draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/$DMG_NAME#$DMG_NAME"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$VERSION" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease="$PRERELEASE"
+          else
+            args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TESTED_SHA"
+              --title "$VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --draft)
+            if [[ "$PRERELEASE" == 'true' ]]; then
+              args+=(--prerelease)
+            fi
+            args+=("$RUNNER_TEMP/$DMG_NAME#$DMG_NAME")
+            gh "${args[@]}"
+          fi
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+      - name: Remove signing keychain
+        if: always()
+        run: |
+          signing_keychain_path="$RUNNER_TEMP/sesame-signing.keychain-db"
+          if [[ -f "$signing_keychain_path" ]]; then
+            security delete-keychain "$signing_keychain_path" || true
+          fi
+          rm -f "$RUNNER_TEMP/apple-development.p12"
+
+  publish-distribution:
+    name: Publish distribution metadata
+    needs: [plan, release]
+    if: needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/publish-distribution-metadata.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+    secrets: inherit

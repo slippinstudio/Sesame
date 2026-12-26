@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lightweight-check:
+    name: Lightweight Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_macos: ${{ steps.changes.outputs.run_macos }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/ci-change-classifier.mjs
+
+      - name: Validate automation
+        run: |
+          python3 -m py_compile Scripts/create-dmg.py Config/DMG/settings.py
+          node .github/scripts/release-manifest.mjs validate
+          node .github/scripts/sync-version.mjs --check
+          node --test .github/scripts/*.test.mjs
+
+  macos-check:
+    name: Test and build Sesame
+    needs: lightweight-check
+    if: needs.lightweight-check.outputs.run_macos == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report toolchain
+        run: |
+          xcodebuild -version
+          node --version
+          python3 --version
+
+      - name: Reject unsafe production constructs
+        run: |
+          if grep -REn --include='*.swift' \
+            'as!|try!|@unchecked Sendable|nonisolated\(unsafe\)' \
+            App; then
+            exit 1
+          fi
+
+      - name: Test SesameCore
+        run: swift test
+
+      - name: Build unsigned Universal app
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Sesame.xcodeproj \
+            -scheme Sesame \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build/DerivedData-Release \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Verify artifact contract
+        run: |
+          app='build/DerivedData-Release/Build/Products/Release/Sesame.app'
+          binary="$app/Contents/MacOS/Sesame"
+          test -x "$binary"
+          archs="$(lipo -archs "$binary")"
+          echo "Architectures: $archs"
+          echo "$archs" | grep -qw arm64
+          echo "$archs" | grep -qw x86_64
+          test "$(vtool -show-build "$binary" | grep -c 'minos 14.0')" -ge 1
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = '14.0'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist")" = 'true'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = 'https://slippinstudio.github.io/homebrew-tap/sesame/appcast.xml'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SURequireSignedFeed' "$app/Contents/Info.plist")" = 'true'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SUVerifyUpdateBeforeExtraction' "$app/Contents/Info.plist")" = 'true'
+          test -d "$app/Contents/Frameworks/Sparkle.framework"
+          linked_libraries='build/DerivedData-Release/linked-libraries.txt'
+          otool -L "$binary" | tee "$linked_libraries"
+          unexpected_libraries="$(tail -n +2 "$linked_libraries" \
+            | awk '{ print $1 }' \
+            | grep -Ev '^(/System/Library/|/usr/lib/|@rpath/Sparkle\.framework/Versions/B/Sparkle$|Build/Products/|Sesame\.app)' || true)"
+          test -z "$unexpected_libraries"
+
+  build-check:
+    name: Build Check
+    needs:
+      - lightweight-check
+      - macos-check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify CI result
+        env:
+          LIGHTWEIGHT_RESULT: ${{ needs.lightweight-check.result }}
+          MACOS_RESULT: ${{ needs.macos-check.result }}
+        run: |
+          test "$LIGHTWEIGHT_RESULT" = 'success'
+          [[ "$MACOS_RESULT" == 'success' || "$MACOS_RESULT" == 'skipped' ]]

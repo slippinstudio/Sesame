@@ -1,0 +1,206 @@
+name: Publish Distribution Metadata
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Published Sesame tag to synchronize
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published Sesame tag to synchronize
+        required: true
+        type: string
+
+concurrency:
+  group: distribution-metadata-sesame
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Sign appcast and update Homebrew tap
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+      SPARKLE_VERSION: 2.10.0
+      SPARKLE_ARCHIVE_SHA256: c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c
+
+    steps:
+      - name: Checkout trusted automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Checkout published source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          path: published-source
+          persist-credentials: false
+
+      - name: Read release manifest
+        id: manifest
+        working-directory: published-source
+        run: node ../.github/scripts/release-manifest.mjs validate
+
+      - name: Validate published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG: ${{ steps.manifest.outputs.tag }}
+          DMG_NAME: ${{ steps.manifest.outputs.dmg_name }}
+        run: |
+          set -euo pipefail
+          test "$TAG" = "$EXPECTED_TAG"
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq '.visibility')" = 'PUBLIC'
+          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = 'false'
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          test "$assets" = "$DMG_NAME"
+
+      - name: Download release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DMG_NAME: ${{ steps.manifest.outputs.dmg_name }}
+        run: |
+          set -euo pipefail
+          archive_dir="$RUNNER_TEMP/sesame-updates"
+          mkdir -p "$archive_dir"
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$DMG_NAME" \
+            --dir "$archive_dir"
+          notes_path="$archive_dir/${DMG_NAME%.dmg}.md"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > "$notes_path"
+
+      - name: Download pinned Sparkle tools
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/Sparkle-$SPARKLE_VERSION.tar.xz"
+          tools_dir="$RUNNER_TEMP/Sparkle-$SPARKLE_VERSION"
+          curl --fail --location --silent --show-error \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
+            --output "$archive"
+          echo "$SPARKLE_ARCHIVE_SHA256  $archive" | shasum -a 256 --check
+          mkdir -p "$tools_dir"
+          tar -xf "$archive" -C "$tools_dir"
+          test -x "$tools_dir/bin/generate_appcast"
+          test -x "$tools_dir/bin/sign_update"
+
+      - name: Checkout Homebrew tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: slippinstudio/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: homebrew-tap
+
+      - name: Generate signed appcast and Cask
+        env:
+          CHANNEL: ${{ steps.manifest.outputs.channel }}
+          DMG_NAME: ${{ steps.manifest.outputs.dmg_name }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          VERSION: ${{ steps.manifest.outputs.version }}
+        run: |
+          set -euo pipefail
+          : "${SPARKLE_ED_PRIVATE_KEY:?Missing SPARKLE_ED_PRIVATE_KEY secret}"
+          archive_dir="$RUNNER_TEMP/sesame-updates"
+          appcast_path="$archive_dir/appcast.xml"
+          tap_appcast="homebrew-tap/docs/sesame/appcast.xml"
+          tools_dir="$RUNNER_TEMP/Sparkle-$SPARKLE_VERSION"
+          mkdir -p "$(dirname "$tap_appcast")"
+          if [[ -f "$tap_appcast" ]]; then
+            cp "$tap_appcast" "$appcast_path"
+          fi
+
+          arguments=(
+            --ed-key-file -
+            --download-url-prefix "https://github.com/slippinstudio/Sesame/releases/download/$TAG/"
+            --embed-release-notes
+            --maximum-deltas 0
+            --maximum-versions 3
+            --link "https://github.com/slippinstudio/Sesame"
+            -o "$appcast_path"
+          )
+          if [[ "$CHANNEL" != 'stable' ]]; then
+            arguments+=(--channel "$CHANNEL")
+          fi
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" \
+            | "$tools_dir/bin/generate_appcast" "${arguments[@]}" "$archive_dir"
+
+          DMG_NAME="$DMG_NAME" VERSION="$VERSION" \
+            node .github/scripts/distribution-metadata.mjs appcast "$appcast_path"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" \
+            | "$tools_dir/bin/sign_update" --ed-key-file - "$appcast_path"
+          cp "$appcast_path" "$tap_appcast"
+
+          dmg_sha256="$(shasum -a 256 "$archive_dir/$DMG_NAME" | awk '{ print $1 }')"
+          if [[ "$CHANNEL" == 'stable' ]]; then
+            cask_path='homebrew-tap/Casks/sesame.rb'
+          elif [[ "$CHANNEL" == 'alpha' ]]; then
+            cask_path='homebrew-tap/Casks/sesame@alpha.rb'
+          else
+            cask_path='homebrew-tap/Casks/sesame@beta.rb'
+          fi
+          if [[ -f "$cask_path" ]]; then
+            existing_cask_path="$cask_path"
+          else
+            existing_cask_path=''
+          fi
+          cask_candidate="$RUNNER_TEMP/$(basename "$cask_path")"
+          DMG_SHA256="$dmg_sha256" EXISTING_CASK_PATH="$existing_cask_path" VERSION="$VERSION" \
+            node .github/scripts/distribution-metadata.mjs cask > "$cask_candidate"
+          mkdir -p homebrew-tap/Casks
+          mv "$cask_candidate" "$cask_path"
+
+      - name: Verify distribution metadata
+        env:
+          CHANNEL: ${{ steps.manifest.outputs.channel }}
+          DMG_NAME: ${{ steps.manifest.outputs.dmg_name }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          VERSION: ${{ steps.manifest.outputs.version }}
+        run: |
+          set -euo pipefail
+          appcast='homebrew-tap/docs/sesame/appcast.xml'
+          xmllint --noout "$appcast"
+          grep -Fq "<sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>" "$appcast"
+          grep -Fq "$DMG_NAME" "$appcast"
+          grep -Fq 'sparkle:edSignature=' "$appcast"
+          if [[ "$CHANNEL" == 'stable' ]]; then
+            cask='homebrew-tap/Casks/sesame.rb'
+          elif [[ "$CHANNEL" == 'alpha' ]]; then
+            cask='homebrew-tap/Casks/sesame@alpha.rb'
+            grep -Fq "<sparkle:channel>$CHANNEL</sparkle:channel>" "$appcast"
+          else
+            cask='homebrew-tap/Casks/sesame@beta.rb'
+            grep -Fq "<sparkle:channel>$CHANNEL</sparkle:channel>" "$appcast"
+          fi
+          ruby -c "$cask"
+          brew tap slippinstudio/tap
+          tap_repository="$(brew --repository slippinstudio/tap)"
+          mkdir -p "$tap_repository/Casks"
+          cp "$cask" "$tap_repository/Casks/$(basename "$cask")"
+          brew style --cask "slippinstudio/tap/$(basename "$cask" .rb)"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" \
+            | "$RUNNER_TEMP/Sparkle-$SPARKLE_VERSION/bin/sign_update" \
+                --verify --ed-key-file - "$appcast"
+
+      - name: Commit Homebrew tap update
+        env:
+          VERSION: ${{ steps.manifest.outputs.version }}
+        run: |
+          set -euo pipefail
+          git -C homebrew-tap config user.name 'github-actions[bot]'
+          git -C homebrew-tap config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C homebrew-tap add Casks docs/sesame/appcast.xml
+          if git -C homebrew-tap diff --cached --quiet; then
+            echo 'Homebrew tap already contains this distribution metadata.'
+            exit 0
+          fi
+          git -C homebrew-tap diff --cached --check
+          git -C homebrew-tap commit -m "chore: update Sesame to $VERSION"
+          git -C homebrew-tap push origin HEAD:main
