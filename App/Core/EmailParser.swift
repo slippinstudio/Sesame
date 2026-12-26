@@ -132,11 +132,15 @@ public enum EmailParser {
         return (headers, bodyData)
     }
 
+    private static let maxMultipartDepth = 16
+
     private static func extractBestBody(
         contentType: String,
         transferEncoding: String,
-        bodyData: Data
+        bodyData: Data,
+        depth: Int = 0
     ) -> (plain: String?, htmlFallback: String?) {
+        guard depth < Self.maxMultipartDepth else { return (nil, nil) }
         let lowerType = contentType.lowercased()
 
         if lowerType.contains("multipart/"), let boundary = extractParameter("boundary", from: contentType) {
@@ -157,7 +161,12 @@ public enum EmailParser {
                 let partLowerType = partType.lowercased()
 
                 if partLowerType.contains("multipart/") {
-                    let nested = extractBestBody(contentType: partType, transferEncoding: partEncoding, bodyData: partBody)
+                    let nested = extractBestBody(
+                        contentType: partType,
+                        transferEncoding: partEncoding,
+                        bodyData: partBody,
+                        depth: depth + 1
+                    )
                     if plainResult == nil, let nestedPlain = nested.plain {
                         plainResult = nestedPlain
                     }

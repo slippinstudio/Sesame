@@ -154,4 +154,19 @@ struct EmailParserTests {
         #expect(parsed.fallbackCombinedText != nil)
         #expect(VerificationCodeParser.extractCode(from: parsed.fallbackCombinedText ?? "", sender: parsed.from) == "654987")
     }
+
+    @Test("Stops recursing on deeply nested multipart payloads")
+    func capsMultipartRecursionDepth() {
+        var rfc822 = "From: Mailer <noreply@example.com>\r\nSubject: Deep\r\n"
+        var body = "Content-Type: text/plain; charset=utf-8\r\n\r\nVerification code: 123456\r\n"
+        for level in stride(from: 64, through: 1, by: -1) {
+            let boundary = "B\(level)"
+            body = "Content-Type: multipart/mixed; boundary=\"\(boundary)\"\r\n\r\n--\(boundary)\r\n\(body)--\(boundary)--\r\n"
+        }
+        rfc822 += body
+
+        let parsed = EmailParser.parseRFC822(data: Data(rfc822.utf8))
+        #expect(parsed.body.isEmpty)
+        #expect(parsed.htmlFallbackBody.isEmpty)
+    }
 }
