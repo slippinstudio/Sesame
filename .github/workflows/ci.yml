@@ -102,7 +102,7 @@ jobs:
           echo "Architectures: $archs"
           echo "$archs" | grep -qw arm64
           echo "$archs" | grep -qw x86_64
-          test "$(vtool -show-build "$binary" | grep -c 'minos 14.0')" -ge 1
+          test "$(vtool -show-build "$binary" | grep -c 'minos 14.0')" -eq 2
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = '14.0'
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist")" = 'true'
           test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = 'https://slippinstudio.github.io/homebrew-tap/sesame/appcast.xml'

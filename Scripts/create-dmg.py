@@ -5,7 +5,7 @@ import argparse
 import json
 import subprocess
 import sys
-from importlib.metadata import version as package_version
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,7 +65,7 @@ def main() -> int:
     try:
         package(args.app, args.output, args.title)
         return 0
-    except (ValueError, OSError, ImportError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, ImportError, PackageNotFoundError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

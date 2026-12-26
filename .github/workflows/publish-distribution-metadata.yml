@@ -180,11 +180,7 @@ jobs:
             grep -Fq "<sparkle:channel>$CHANNEL</sparkle:channel>" "$appcast"
           fi
           ruby -c "$cask"
-          brew tap slippinstudio/tap
-          tap_repository="$(brew --repository slippinstudio/tap)"
-          mkdir -p "$tap_repository/Casks"
-          cp "$cask" "$tap_repository/Casks/$(basename "$cask")"
-          brew style --cask "slippinstudio/tap/$(basename "$cask" .rb)"
+          brew style "$cask"
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" \
             | "$RUNNER_TEMP/Sparkle-$SPARKLE_VERSION/bin/sign_update" \
                 --verify --ed-key-file - "$appcast"

@@ -223,18 +223,18 @@ jobs:
           framework="$app/Contents/Frameworks/Sparkle.framework"
           keychain="$RUNNER_TEMP/sesame-signing.keychain-db"
           test -d "$framework"
-          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp --keychain "$keychain" \
             "$framework/Versions/B/XPCServices/Installer.xpc"
-          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp --keychain "$keychain" \
             --preserve-metadata=entitlements \
             "$framework/Versions/B/XPCServices/Downloader.xpc"
-          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp --keychain "$keychain" \
             "$framework/Versions/B/Autoupdate"
-          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp --keychain "$keychain" \
             "$framework/Versions/B/Updater.app"
-          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --keychain "$keychain" \
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp --keychain "$keychain" \
             "$framework"
-          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --preserve-metadata=entitlements --keychain "$keychain" "$app"
+          codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp --preserve-metadata=entitlements --keychain "$keychain" "$app"
 
       - name: Verify signed app
         run: |
@@ -251,6 +251,15 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :AppUpdaterEnabled' "$app/Contents/Info.plist")" = 'YES'
           codesign --verify --strict --all-architectures --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -q 'flags=.*runtime'
+          for component in \
+            "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc" \
+            "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc" \
+            "$app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate" \
+            "$app/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app" \
+            "$app/Contents/Frameworks/Sparkle.framework"; do
+            codesign --verify --strict --all-architectures --verbose=2 "$component"
+            codesign -dv "$component" 2>&1 | grep -q 'flags=.*runtime'
+          done
 
       - name: Install dmgbuild
         run: python3 -m pip install --upgrade --break-system-packages dmgbuild==1.6.7
@@ -275,24 +284,21 @@ jobs:
           cleanup_mount
           trap - EXIT
 
-      - name: Create or update draft GitHub Release
+      - name: Create or recreate draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/$DMG_NAME#$DMG_NAME"
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$VERSION" \
-              --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease="$PRERELEASE"
-          else
-            args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TESTED_SHA"
-              --title "$VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --draft)
-            if [[ "$PRERELEASE" == 'true' ]]; then
-              args+=(--prerelease)
-            fi
-            args+=("$RUNNER_TEMP/$DMG_NAME#$DMG_NAME")
-            gh "${args[@]}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null | grep -q '^true$'; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
           fi
+          args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TESTED_SHA"
+            --title "$VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --draft)
+          if [[ "$PRERELEASE" == 'true' ]]; then
+            args+=(--prerelease)
+          fi
+          args+=("$RUNNER_TEMP/$DMG_NAME#$DMG_NAME")
+          gh "${args[@]}"
 
       - name: Publish GitHub Release
         env:

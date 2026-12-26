@@ -15,6 +15,12 @@ function caskToken(version) {
   }
 }
 
+function conflictingCasks(channel) {
+  const all = ['sesame', 'sesame@beta', 'sesame@alpha'];
+  const current = caskToken({ channel });
+  return all.filter((item) => item !== current).map((item) => `"${item}"`).join(', ');
+}
+
 export function renderCask(versionValue, sha256) {
   const version = parseVersion(versionValue);
   if (!SHA256_PATTERN.test(sha256)) {
@@ -31,9 +37,22 @@ export function renderCask(versionValue, sha256) {
   homepage "https://github.com/slippinstudio/Sesame"
 
   auto_updates true
+  conflicts_with cask: [${conflictingCasks(version.channel)}]
   depends_on macos: ">= :sonoma"
 
   app "Sesame.app"
+
+  zap trash: [
+    "~/Library/Application Support/Sesame",
+    "~/Library/Logs/Sesame",
+    "~/Library/Preferences/com.slippinstudio.Sesame.plist",
+  ]
+
+  caveats <<~EOS
+    This build is signed with an Apple Development certificate and is not notarized.
+    If Gatekeeper blocks first launch, run:
+      sudo xattr -rd com.apple.quarantine /Applications/Sesame.app
+  EOS
 end
 `;
 }
@@ -55,6 +74,10 @@ export function updateAppcastDisplayVersion(source, versionValue, dmgName) {
   }
 
   const item = matches[0];
+  if (!/sparkle:edSignature="[^"]+"/.test(item[0])) {
+    throw new Error(`appcast item for ${dmgName} is missing a non-empty sparkle:edSignature.`);
+  }
+
   const shortVersionPattern = /<sparkle:shortVersionString>[^<]*<\/sparkle:shortVersionString>/g;
   if ([...item[0].matchAll(shortVersionPattern)].length !== 1) {
     throw new Error(`appcast item for ${dmgName} must contain one short version.`);
