@@ -120,9 +120,13 @@ final class AppCoordinator {
         if !previous.fullDiskAccess && updated.fullDiskAccess {
             let messages = messageMonitor
             let mail = mailMonitor
-            Task {
-                await messages?.refreshBaselineIfNeeded()
-                await mail?.start()
+            Task { @MainActor [weak self] in
+                if let self, let messages, self.messageMonitor === messages, !self.isMonitoringPaused {
+                    await messages.restart()
+                }
+                if let self, let mail, self.mailMonitor === mail, !self.isMonitoringPaused {
+                    await mail.start()
+                }
             }
         }
     }

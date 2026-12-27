@@ -1,9 +1,25 @@
+import Darwin
 import Foundation
 
 actor MessageMonitorService {
+    private struct FileStamp: Equatable {
+        let mtimeSec: Int
+        let mtimeNsec: Int
+        let size: Int64
+    }
+
+    private struct DatabaseStamps: Equatable {
+        let db: FileStamp?
+        let wal: FileStamp?
+    }
+
     private let reader: MessagesDatabaseReader
     private var watcher: FSEventsWatcher?
     private var pendingTask: Task<Void, Never>?
+    private var watchdogTask: Task<Void, Never>?
+    private var lastStamps: DatabaseStamps?
+    private var watcherStartedWithFDA = false
+    private var unauthorizedBackoffSeconds: TimeInterval = 1.5
     // nil means the database has not been baselined yet (e.g. before Full Disk Access is granted).
     private var lastRowID: Int64?
     private var config: AppConfig
@@ -40,9 +56,44 @@ actor MessageMonitorService {
     }
 
     func start() {
-        guard watcher == nil else { return }
+        guard watcher == nil && watchdogTask == nil else { return }
 
+        // Capture stamps before baselining so writes between baseline and FSEvents attach are retried by watchdog.
+        lastStamps = currentDatabaseStamps()
         refreshBaselineIfNeeded()
+        watcherStartedWithFDA = (lastRowID != nil)
+        startWatcher()
+        startWatchdog()
+    }
+
+    func restart() {
+        let wasUnbaselined = (lastRowID == nil)
+        stop()
+        if wasUnbaselined {
+            startWatcher()
+            checkForNewMessages()
+            watcherStartedWithFDA = (lastRowID != nil)
+            startWatchdog()
+        } else {
+            start()
+        }
+    }
+
+    func stop() {
+        watchdogTask?.cancel()
+        watchdogTask = nil
+        pendingTask?.cancel()
+        pendingTask = nil
+        watcher?.stop()
+        watcher = nil
+        lastStamps = nil
+        watcherStartedWithFDA = false
+        unauthorizedBackoffSeconds = 1.5
+    }
+
+    private func startWatcher() {
+        watcher?.stop()
+        watcher = nil
 
         let messagesDir = reader.databaseURL.deletingLastPathComponent().path
         let newWatcher = FSEventsWatcher(
@@ -68,11 +119,64 @@ actor MessageMonitorService {
         }
     }
 
-    func stop() {
-        pendingTask?.cancel()
-        pendingTask = nil
-        watcher?.stop()
-        watcher = nil
+    private func startWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = Task { [weak self] in
+            var nextSleep: Duration = .milliseconds(1500)
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: nextSleep, tolerance: .milliseconds(500))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self else { return }
+                nextSleep = await self.pollDatabaseStamps()
+            }
+        }
+    }
+
+    private func pollDatabaseStamps() -> Duration {
+        if lastRowID == nil {
+            if reader.canOpen() {
+                unauthorizedBackoffSeconds = 1.5
+                if !watcherStartedWithFDA {
+                    startWatcher()
+                    watcherStartedWithFDA = true
+                }
+                checkForNewMessages()
+                return .milliseconds(1500)
+            } else {
+                let delay = unauthorizedBackoffSeconds
+                unauthorizedBackoffSeconds = min(unauthorizedBackoffSeconds * 2, 15)
+                return .milliseconds(Int(delay * 1000))
+            }
+        }
+
+        let current = currentDatabaseStamps()
+        if current != lastStamps {
+            pendingTask?.cancel()
+            pendingTask = nil
+            checkForNewMessages()
+        }
+        return .milliseconds(1500)
+    }
+
+    private func currentDatabaseStamps() -> DatabaseStamps {
+        let dbPath = reader.databaseURL.path
+        return DatabaseStamps(
+            db: Self.fileStamp(atPath: dbPath),
+            wal: Self.fileStamp(atPath: dbPath + "-wal")
+        )
+    }
+
+    private static func fileStamp(atPath path: String) -> FileStamp? {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        return FileStamp(
+            mtimeSec: info.st_mtimespec.tv_sec,
+            mtimeNsec: info.st_mtimespec.tv_nsec,
+            size: Int64(info.st_size)
+        )
     }
 
     private func scheduleCheck() {
@@ -85,6 +189,8 @@ actor MessageMonitorService {
     }
 
     private func checkForNewMessages() {
+        let observedStamps = currentDatabaseStamps()
+
         if lastRowID == nil {
             do {
                 let latest = try reader.latestRowID()
@@ -92,6 +198,7 @@ actor MessageMonitorService {
                 let recentBatch = try reader.fetchMessages(afterRowID: lookbackStart, limit: 10)
                 emitFreshMessages(recentBatch.messages, maxAge: 60)
                 lastRowID = max(latest, recentBatch.maxScannedRowID)
+                lastStamps = observedStamps
                 AppLogger.shared.info("Messages monitor baselined via event at ROWID \(latest)")
             } catch {
                 AppLogger.shared.warning("Messages monitor baseline failed: \(error.localizedDescription)")
@@ -117,6 +224,7 @@ actor MessageMonitorService {
                     break
                 }
             }
+            lastStamps = observedStamps
             if hasMoreRemaining {
                 scheduleCheck()
             }
