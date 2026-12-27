@@ -1,13 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const ZERO_SHA_PATTERN = /^0+$/;
 
 function isDocumentationPath(path) {
   return path === 'README.md'
+    || /^README\.[^/]+\.md$/.test(path)
     || path === 'LICENSE'
+    || /^LICENSE\.[^/]+$/.test(path)
+    || path === 'NOTICE'
     || path === 'AGENTS.md'
+    || path === '.gitignore'
+    || path === '.editorconfig'
     || path.startsWith('docs/');
 }
 
@@ -72,8 +77,8 @@ export function resolveComparison(event, git = defaultGit) {
   };
 }
 
-export function shouldRunMacOS({ eventName, releaseEnabled, comparison }) {
-  if (eventName === 'workflow_dispatch' || !comparison.available || releaseEnabled) return true;
+export function shouldRunMacOS({ eventName, comparison }) {
+  if (eventName === 'workflow_dispatch' || !comparison.available) return true;
   return comparison.changedPaths.some((path) => !isDocumentationPath(path));
 }
 
@@ -85,7 +90,6 @@ function main() {
     baseSha: process.env.BASE_SHA ?? '',
     headSha: process.env.HEAD_SHA ?? '',
   };
-  const manifest = JSON.parse(readFileSync('Config/Release/manifest.json', 'utf8'));
   const comparison = resolveComparison(event);
   if (comparison.reason) console.log(`::warning::${comparison.reason}`);
 
@@ -93,7 +97,6 @@ function main() {
   if (!outputPath) throw new Error('GITHUB_OUTPUT is required.');
   const runMacOS = shouldRunMacOS({
     eventName: event.eventName,
-    releaseEnabled: manifest.release === true,
     comparison,
   });
   appendFileSync(outputPath, `run_macos=${runMacOS}\n`);
