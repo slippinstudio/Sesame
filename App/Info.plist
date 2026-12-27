@@ -30,6 +30,12 @@
 	<string>$(SESAME_UPDATE_CHANNEL)</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUAllowsAutomaticUpdates</key>
+	<true/>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://slippinstudio.github.io/homebrew-tap/sesame/appcast.xml</string>
 	<key>SUPublicEDKey</key>

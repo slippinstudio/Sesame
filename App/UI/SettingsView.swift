@@ -11,22 +11,28 @@ struct SettingsContentView: View {
             Group {
                 switch navigation.selectedCategory {
                 case .general:
-                    GeneralSettingsSection(coordinator: coordinator)
+                    GeneralSettingsSection(coordinator: coordinator, onHeightChange: { navigation.onPreferredHeightChange?($0) })
                 case .automation:
-                    AutomationSettingsSection(coordinator: coordinator)
+                    AutomationSettingsSection(coordinator: coordinator, onHeightChange: { navigation.onPreferredHeightChange?($0) })
                 case .rules:
-                    RulesSettingsSection(coordinator: coordinator)
+                    RulesSettingsSection(coordinator: coordinator, onHeightChange: { navigation.onPreferredHeightChange?($0) })
                 case .permissions:
-                    PermissionsSettingsSection(coordinator: coordinator)
+                    PermissionsSettingsSection(coordinator: coordinator, onHeightChange: { navigation.onPreferredHeightChange?($0) })
                 case .history:
                     HistorySettingsSection(coordinator: coordinator)
+                        .onAppear {
+                            navigation.onPreferredHeightChange?(SettingsWindowController.minimumContentHeight)
+                        }
                 case .about:
                     AboutSettingsSection(coordinator: coordinator)
+                        .onAppear {
+                            navigation.onPreferredHeightChange?(SettingsWindowController.minimumContentHeight)
+                        }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 420, height: 540)
+        .frame(width: SettingsWindowController.contentWidth)
     }
 }
 
@@ -71,6 +77,7 @@ private struct SettingsRow<Control: View>: View {
 
 private struct GeneralSettingsSection: View {
     @Bindable var coordinator: AppCoordinator
+    var onHeightChange: ((CGFloat) -> Void)? = nil
     @State private var selectedLanguage: ApplicationLanguage = .system
     @State private var showRelaunchAlert = false
 
@@ -85,7 +92,7 @@ private struct GeneralSettingsSection: View {
                         ))
                         .labelsHidden()
                         .toggleStyle(.switch)
-                        .controlSize(.small)
+                        .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.language") {
@@ -106,26 +113,36 @@ private struct GeneralSettingsSection: View {
                 }
 
                 SettingsCard(title: "settings.section.updates") {
-                    SettingsRow(title: "settings.updates.auto_check") {
-                        Toggle("", isOn: Binding(
-                            get: { coordinator.automaticallyChecksForUpdates },
-                            set: { coordinator.setAutomaticallyChecksForUpdates($0) }
-                        ))
+                    SettingsRow(title: "settings.updates.schedule.title") {
+                        Picker("settings.updates.schedule.title", selection: Binding(
+                            get: { coordinator.updateCheckSchedule },
+                            set: { coordinator.setUpdateCheckSchedule($0) }
+                        )) {
+                            Text(UpdateCheckSchedule.onLaunch.title).tag(UpdateCheckSchedule.onLaunch)
+                            Divider()
+                            Text(UpdateCheckSchedule.daily.title).tag(UpdateCheckSchedule.daily)
+                            Text(UpdateCheckSchedule.weekly.title).tag(UpdateCheckSchedule.weekly)
+                            Text(UpdateCheckSchedule.monthly.title).tag(UpdateCheckSchedule.monthly)
+                            Divider()
+                            Text(UpdateCheckSchedule.never.title).tag(UpdateCheckSchedule.never)
+                        }
                         .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
+                        .fixedSize()
                         .disabled(!coordinator.updateController.isConfigured)
                     }
                     Divider()
-                    SettingsRow(title: "settings.updates.auto_download") {
-                        Toggle("", isOn: Binding(
-                            get: { coordinator.automaticallyDownloadsUpdates },
-                            set: { coordinator.setAutomaticallyDownloadsUpdates($0) }
+                    SettingsRow(title: "settings.updates.auto_install") {
+                        Toggle("settings.updates.auto_install", isOn: Binding(
+                            get: {
+                                coordinator.updateCheckSchedule != .never
+                                    && coordinator.automaticallyInstallsUpdates
+                            },
+                            set: { coordinator.setAutomaticallyInstallsUpdates($0) }
                         ))
                         .labelsHidden()
                         .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .disabled(!coordinator.updateController.isConfigured || !coordinator.automaticallyChecksForUpdates)
+                        .controlSize(.mini)
+                        .disabled(!coordinator.updateController.isConfigured || coordinator.updateCheckSchedule == .never)
                     }
                 }
 
@@ -137,6 +154,7 @@ private struct GeneralSettingsSection: View {
                 }
             }
             .padding(16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange?($0 + 1) }
         }
         .onAppear {
             selectedLanguage = coordinator.languageController.selectedLanguage
@@ -154,6 +172,7 @@ private struct GeneralSettingsSection: View {
 
 private struct AutomationSettingsSection: View {
     @Bindable var coordinator: AppCoordinator
+    var onHeightChange: ((CGFloat) -> Void)? = nil
 
     private static let presetTimeoutSeconds = [10, 15, 30, 60, 120, 180, 300]
 
@@ -172,14 +191,14 @@ private struct AutomationSettingsSection: View {
                         Toggle("", isOn: binding(\.listenMessages))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.listen_mail") {
                         Toggle("", isOn: binding(\.listenMail))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.custom_mail_dir") {
@@ -212,35 +231,35 @@ private struct AutomationSettingsSection: View {
                         Toggle("", isOn: binding(\.autoCopy))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.auto_paste") {
                         Toggle("", isOn: binding(\.autoPaste))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.direct_input") {
                         Toggle("", isOn: binding(\.directInput))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.restore_clipboard") {
                         Toggle("", isOn: binding(\.restoreClipboard))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.auto_enter") {
                         Toggle("", isOn: binding(\.autoEnter))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                 }
 
@@ -249,7 +268,7 @@ private struct AutomationSettingsSection: View {
                         Toggle("", isOn: binding(\.floatingWindowEnabled))
                             .labelsHidden()
                             .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     }
                     Divider()
                     SettingsRow(title: "settings.floating_timeout") {
@@ -264,6 +283,7 @@ private struct AutomationSettingsSection: View {
                 }
             }
             .padding(16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange?($0 + 1) }
         }
     }
 
@@ -299,6 +319,7 @@ private struct KeywordDraftItem: Identifiable, Equatable {
 
 private struct RulesSettingsSection: View {
     @Bindable var coordinator: AppCoordinator
+    var onHeightChange: ((CGFloat) -> Void)? = nil
 
     @State private var keywordItems: [KeywordDraftItem] = []
     @State private var selectedKeywordID: UUID?
@@ -513,6 +534,7 @@ private struct RulesSettingsSection: View {
                 }
             }
             .padding(16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange?($0 + 1) }
         }
         .task(id: testerTaskKey) {
             // Debounce and run regex evaluation off the main actor to avoid UI freezes on custom regexes.
@@ -636,6 +658,7 @@ private struct RulesSettingsSection: View {
 
 private struct PermissionsSettingsSection: View {
     @Bindable var coordinator: AppCoordinator
+    var onHeightChange: ((CGFloat) -> Void)? = nil
 
     var body: some View {
         ScrollView {
@@ -671,6 +694,7 @@ private struct PermissionsSettingsSection: View {
                 }
             }
             .padding(16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange?($0 + 1) }
         }
         .onAppear {
             coordinator.refreshPermissions()
@@ -765,44 +789,50 @@ private struct AboutSettingsSection: View {
     @Bindable var coordinator: AppCoordinator
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             Spacer()
 
-            Image(nsImage: NSApplication.shared.applicationIconImage)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 112, height: 112)
-                .accessibilityLabel(coordinator.metadata.name)
+            VStack(spacing: 10) {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 112, height: 112)
+                    .accessibilityLabel(coordinator.metadata.name)
 
-            Text(coordinator.metadata.name)
-                .font(.system(size: 30, weight: .bold))
+                Text(coordinator.metadata.name)
+                    .font(.system(size: 30, weight: .bold))
 
-            Text(coordinator.metadata.versionAndBuild)
-                .font(.system(size: 13))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color(nsColor: .quaternarySystemFill)))
+                Text(coordinator.metadata.versionAndBuild)
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 12)
+                    .frame(height: 22)
+                    .background(
+                        Color(nsColor: .quaternarySystemFill),
+                        in: RoundedRectangle(cornerRadius: 10)
+                    )
+                    .padding(.bottom, 6)
 
-            Button("settings.about.check_updates") {
-                coordinator.checkForUpdates()
+                Button("settings.about.check_updates") {
+                    coordinator.checkForUpdates()
+                }
+                .disabled(!coordinator.canCheckForUpdates)
+
+                if !coordinator.updateController.isConfigured {
+                    Text("settings.about.updates_unavailable")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            .disabled(!coordinator.canCheckForUpdates)
-            .padding(.top, 6)
 
-            if !coordinator.updateController.isConfigured {
-                Text("settings.about.updates_unavailable")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Spacer()
 
             Text(coordinator.metadata.copyright)
                 .font(.system(size: 12))
                 .foregroundStyle(.tertiary)
-                .padding(.top, 10)
-
-            Spacer()
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(16)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
     }
 }

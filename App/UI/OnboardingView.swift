@@ -310,18 +310,66 @@ private struct OnboardingPermissionCard: View {
 }
 
 private struct OnboardingToggleRow: View {
-    let title: LocalizedStringKey
+    let title: String.LocalizationValue
     @Binding var isOn: Bool
 
     var body: some View {
         HStack {
-            Text(title)
+            Text(verbatim: String(localized: title))
                 .font(.system(size: 13))
             Spacer()
-            Toggle("", isOn: $isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
+            MiniSwitch(isOn: $isOn, accessibilityLabel: String(localized: title))
         }
         .padding(.vertical, 6)
+    }
+}
+
+private struct MiniSwitch: NSViewRepresentable {
+    @Binding var isOn: Bool
+    var accessibilityLabel: String?
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSSwitch {
+        let control = NSSwitch()
+        control.controlSize = .mini
+        control.target = context.coordinator
+        control.action = #selector(Coordinator.toggleChanged(_:))
+        control.state = isOn ? .on : .off
+        control.isEnabled = isEnabled
+        control.setAccessibilityLabel(accessibilityLabel)
+        return control
+    }
+
+    func updateNSView(_ nsView: NSSwitch, context: Context) {
+        context.coordinator.parent = self
+        nsView.controlSize = .mini
+        nsView.isEnabled = isEnabled
+        nsView.setAccessibilityLabel(accessibilityLabel)
+        let targetState: NSControl.StateValue = isOn ? .on : .off
+        if nsView.state != targetState {
+            nsView.state = targetState
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSwitch, context: Context) -> CGSize? {
+        nsView.intrinsicContentSize
+    }
+
+    final class Coordinator: NSObject {
+        var parent: MiniSwitch
+
+        init(_ parent: MiniSwitch) {
+            self.parent = parent
+        }
+
+        @objc func toggleChanged(_ sender: NSSwitch) {
+            parent.isOn = sender.state == .on
+            // Reconcile immediately if the backing setter rejected the change (e.g. launch at login).
+            sender.state = parent.isOn ? .on : .off
+        }
     }
 }

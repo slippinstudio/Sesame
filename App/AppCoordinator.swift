@@ -17,7 +17,10 @@ struct ApplicationMetadata: Sendable {
         self.build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
         self.channel = (bundle.object(forInfoDictionaryKey: "SesameUpdateChannel") as? String ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        self.copyright = "© 2026 SlippinDylan Studio"
+        let currentYear = max(2024, Calendar(identifier: .gregorian).component(.year, from: Date()))
+        self.copyright = currentYear > 2024
+            ? "Copyright © 2024-\(currentYear) SlippinDylan Studio"
+            : "Copyright © 2024 SlippinDylan Studio"
     }
 
     var versionAndBuild: String {
@@ -35,8 +38,8 @@ final class AppCoordinator {
     var launchAtLoginEnabled: Bool = LaunchAtLoginService.isEnabled
     var isMonitoringPaused = false
     var canCheckForUpdates = false
-    var automaticallyChecksForUpdates = false
-    var automaticallyDownloadsUpdates = false
+    var updateCheckSchedule: UpdateCheckSchedule = .weekly
+    var automaticallyInstallsUpdates = false
 
     let metadata = ApplicationMetadata()
     let languageController = ApplicationLanguageController()
@@ -77,13 +80,16 @@ final class AppCoordinator {
         self.config = loadedConfig
         self.updateController = resolvedUpdater
         self.canCheckForUpdates = resolvedUpdater.canCheckForUpdates
-        self.automaticallyChecksForUpdates = resolvedUpdater.automaticallyChecksForUpdates
-        self.automaticallyDownloadsUpdates = resolvedUpdater.automaticallyDownloadsUpdates
+        self.updateCheckSchedule = resolvedUpdater.updateCheckSchedule
+        self.automaticallyInstallsUpdates = resolvedUpdater.automaticallyInstallsUpdates
         self.permissionStatus = PermissionManager.currentStatus()
         self.launchAtLoginEnabled = LaunchAtLoginService.isEnabled
 
         resolvedUpdater.onCanCheckForUpdatesChanged = { [weak self] canCheck in
             self?.canCheckForUpdates = canCheck
+        }
+        resolvedUpdater.onAutomaticallyInstallsUpdatesChanged = { [weak self] enabled in
+            self?.automaticallyInstallsUpdates = enabled
         }
     }
 
@@ -91,6 +97,9 @@ final class AppCoordinator {
         AppLogger.shared.info("Sesame starting (macOS \(ProcessInfo.processInfo.operatingSystemVersionString))")
         refreshPermissions()
         syncMonitors()
+        if hasCompletedOnboarding {
+            updateController.performLaunchCheckIfNeeded()
+        }
     }
 
     func stop() {
@@ -170,16 +179,14 @@ final class AppCoordinator {
         updateController.checkForUpdates()
     }
 
-    func setAutomaticallyChecksForUpdates(_ enabled: Bool) {
-        guard updateController.isConfigured else { return }
-        updateController.automaticallyChecksForUpdates = enabled
-        automaticallyChecksForUpdates = updateController.automaticallyChecksForUpdates
+    func setUpdateCheckSchedule(_ schedule: UpdateCheckSchedule) {
+        updateController.setUpdateCheckSchedule(schedule)
+        updateCheckSchedule = updateController.updateCheckSchedule
     }
 
-    func setAutomaticallyDownloadsUpdates(_ enabled: Bool) {
-        guard updateController.isConfigured else { return }
-        updateController.automaticallyDownloadsUpdates = enabled
-        automaticallyDownloadsUpdates = updateController.automaticallyDownloadsUpdates
+    func setAutomaticallyInstallsUpdates(_ enabled: Bool) {
+        updateController.setAutomaticallyInstallsUpdates(enabled)
+        automaticallyInstallsUpdates = updateController.automaticallyInstallsUpdates
     }
 
     func updateConfig(_ mutate: (inout AppConfig) -> Void) {
