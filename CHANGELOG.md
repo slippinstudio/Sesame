@@ -4,6 +4,16 @@ All notable changes to Sesame are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-27
+
+### Changed
+- Unified the settings window (`Sesame Settings` title, `420pt` width with adaptive content height and cross-screen bounds clamping, `18pt` toolbar icons, `.mini` switches including onboarding, and native rounded-rectangle buttons).
+- Replaced the automatic update toggles with a check frequency dropdown (On Launch, Daily, Weekly, Monthly, Never; default Weekly) and a separate Automatically Install Updates switch (default off) with bidirectional Sparkle sync and post-onboarding launch checks.
+- Unified the About page layout (`112×112` icon, `30pt` title, version badge, native check-for-updates button, and bottom-anchored dynamic `2024-<year>` copyright).
+
+### Fixed
+- Restart the Messages watcher immediately when Full Disk Access is granted and add a WAL stat watchdog.
+
 ## [0.1.0-beta.1] - 2026-12-27
 
 ### Added
