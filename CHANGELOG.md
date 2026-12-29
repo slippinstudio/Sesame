@@ -4,6 +4,16 @@ All notable changes to Sesame are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
+### Changed
+- Migrated permission guidance and first-run onboarding to `GrantKit 1.0.4` and `OnboardKit 1.0.3`.
+- Aligned macOS 27.3+ Accessibility checks with `GrantKit`'s all-applications scope across `PermissionManager` and `FloatingCodePanelController`, and aligned Full Disk Access detection with system `TCC.db`.
+- Updated the 8-language onboarding permissions copy to version-neutral System Settings wording and hid update preference controls when the updater is not configured.
+
+### Removed
+- Removed unused legacy System Settings redirect methods from `PermissionManager`.
+
 ## [0.1.0-beta.2] - 2026-12-27
 
 ### Changed
