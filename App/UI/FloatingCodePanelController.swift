@@ -164,7 +164,7 @@ final class FloatingCodePanelController {
     }
 
     private static func focusedInputFrameInAppKitCoordinates() -> CGRect? {
-        guard AXIsProcessTrusted() else { return nil }
+        guard PermissionManager.hasAccessibilityAccess(prompt: false) else { return nil }
         let systemWide = AXUIElementCreateSystemWide()
         var focusedRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(

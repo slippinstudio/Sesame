@@ -9,7 +9,8 @@
 /* Begin PBXBuildFile section */
 		MA0000110000000000000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = MA0000120000000000000001 /* Sparkle */; };
 		MA0000170000000000000001 /* Sesame.icon in Resources */ = {isa = PBXBuildFile; fileRef = MA0000180000000000000001 /* Sesame.icon */; };
-		MA0000190000000000000001 /* PermissionFlow in Frameworks */ = {isa = PBXBuildFile; productRef = MA0000200000000000000001 /* PermissionFlow */; };
+		MA0000190000000000000001 /* GrantKit in Frameworks */ = {isa = PBXBuildFile; productRef = MA0000200000000000000001 /* GrantKit */; };
+		MA0000220000000000000001 /* OnboardKit in Frameworks */ = {isa = PBXBuildFile; productRef = MA0000230000000000000001 /* OnboardKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -47,7 +48,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				MA0000110000000000000001 /* Sparkle in Frameworks */,
-				MA0000190000000000000001 /* PermissionFlow in Frameworks */,
+				MA0000190000000000000001 /* GrantKit in Frameworks */,
+				MA0000220000000000000001 /* OnboardKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -102,7 +104,8 @@
 			name = Sesame;
 			packageProductDependencies = (
 				MA0000120000000000000001 /* Sparkle */,
-				MA0000200000000000000001 /* PermissionFlow */,
+				MA0000200000000000000001 /* GrantKit */,
+				MA0000230000000000000001 /* OnboardKit */,
 			);
 			productName = Sesame;
 			productReference = MA0000020000000000000001 /* Sesame.app */;
@@ -140,7 +143,8 @@
 			mainGroup = MA0000010000000000000001;
 			packageReferences = (
 				MA0000130000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */,
-				MA0000210000000000000001 /* XCRemoteSwiftPackageReference "PermissionFlow" */,
+				MA0000210000000000000001 /* XCRemoteSwiftPackageReference "GrantKit" */,
+				MA0000240000000000000001 /* XCRemoteSwiftPackageReference "OnboardKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = MA0000050000000000000001 /* Products */;
@@ -367,12 +371,20 @@
 				version = 2.10.0;
 			};
 		};
-		MA0000210000000000000001 /* XCRemoteSwiftPackageReference "PermissionFlow" */ = {
+		MA0000210000000000000001 /* XCRemoteSwiftPackageReference "GrantKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/jaywcjlove/PermissionFlow.git";
+			repositoryURL = "https://github.com/slippinstudio/GrantKit.git";
 			requirement = {
-				kind = revision;
-				revision = 65434c9ae04dba97cf52c1dffbe3e4e62b547c82;
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.0.4;
+			};
+		};
+		MA0000240000000000000001 /* XCRemoteSwiftPackageReference "OnboardKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/slippinstudio/OnboardKit.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.0.3;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -383,10 +395,15 @@
 			package = MA0000130000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
 		};
-		MA0000200000000000000001 /* PermissionFlow */ = {
+		MA0000200000000000000001 /* GrantKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = MA0000210000000000000001 /* XCRemoteSwiftPackageReference "PermissionFlow" */;
-			productName = PermissionFlow;
+			package = MA0000210000000000000001 /* XCRemoteSwiftPackageReference "GrantKit" */;
+			productName = GrantKit;
+		};
+		MA0000230000000000000001 /* OnboardKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = MA0000240000000000000001 /* XCRemoteSwiftPackageReference "OnboardKit" */;
+			productName = OnboardKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

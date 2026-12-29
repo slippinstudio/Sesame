@@ -78,7 +78,6 @@ private struct SettingsRow<Control: View>: View {
 private struct GeneralSettingsSection: View {
     @Bindable var coordinator: AppCoordinator
     var onHeightChange: ((CGFloat) -> Void)? = nil
-    @State private var selectedLanguage: ApplicationLanguage = .system
     @State private var showRelaunchAlert = false
 
     var body: some View {
@@ -96,19 +95,20 @@ private struct GeneralSettingsSection: View {
                     }
                     Divider()
                     SettingsRow(title: "settings.language") {
-                        Picker("", selection: $selectedLanguage) {
+                        Picker("", selection: Binding(
+                            get: { coordinator.languageController.selectedLanguage },
+                            set: { newValue in
+                                guard newValue != coordinator.languageController.selectedLanguage else { return }
+                                coordinator.languageController.selectLanguage(newValue)
+                                showRelaunchAlert = true
+                            }
+                        )) {
                             ForEach(ApplicationLanguage.allCases) { language in
                                 Text(language.displayName).tag(language)
                             }
                         }
                         .labelsHidden()
                         .fixedSize()
-                        .onChange(of: selectedLanguage) { oldValue, newValue in
-                            guard oldValue != newValue,
-                                  newValue != coordinator.languageController.selectedLanguage else { return }
-                            coordinator.languageController.selectLanguage(newValue)
-                            showRelaunchAlert = true
-                        }
                     }
                 }
 
@@ -155,9 +155,6 @@ private struct GeneralSettingsSection: View {
             }
             .padding(16)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange?($0 + 1) }
-        }
-        .onAppear {
-            selectedLanguage = coordinator.languageController.selectedLanguage
         }
         .alert("settings.language.relaunch_title", isPresented: $showRelaunchAlert) {
             Button("settings.language.relaunch_now") {

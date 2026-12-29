@@ -150,20 +150,22 @@ final class AppCoordinator {
         updateConfig { $0.launchAtLogin = actual }
     }
 
-    func openFullDiskAccessGuide() {
-        permissionGuidance.openFullDiskAccessGuide { [weak self] in
+    func openFullDiskAccessGuide(owner: PermissionGuidanceOwner = .settings, onGranted: (@MainActor () -> Void)? = nil) {
+        permissionGuidance.openFullDiskAccessGuide(owner: owner) { [weak self] in
             self?.refreshPermissions()
+            onGranted?()
         }
     }
 
-    func openAccessibilityGuide() {
-        permissionGuidance.openAccessibilityGuide { [weak self] in
+    func openAccessibilityGuide(owner: PermissionGuidanceOwner = .settings, onGranted: (@MainActor () -> Void)? = nil) {
+        permissionGuidance.openAccessibilityGuide(owner: owner) { [weak self] in
             self?.refreshPermissions()
+            onGranted?()
         }
     }
 
-    func closePermissionGuides() {
-        permissionGuidance.close()
+    func closePermissionGuides(for owner: PermissionGuidanceOwner) {
+        permissionGuidance.close(for: owner)
     }
 
     func reopenOnboarding() {

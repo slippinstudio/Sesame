@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 
 enum ApplicationLanguage: String, CaseIterable, Identifiable {
     case system
@@ -30,21 +31,19 @@ enum ApplicationLanguage: String, CaseIterable, Identifiable {
 }
 
 @MainActor
+@Observable
 final class ApplicationLanguageController {
     private static let appleLanguagesKey = "AppleLanguages"
     private let defaults: UserDefaults
+    let initialLanguage: ApplicationLanguage
+    private(set) var selectedLanguage: ApplicationLanguage
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-    }
-
-    var selectedLanguage: ApplicationLanguage {
-        guard let stored = defaults.array(forKey: Self.appleLanguagesKey) as? [String],
-              let first = stored.first,
-              let language = ApplicationLanguage(rawValue: first) else {
-            return .system
-        }
-        return language
+        let language = defaults.stringArray(forKey: Self.appleLanguagesKey)?
+            .first.flatMap(ApplicationLanguage.init(rawValue:)) ?? .system
+        initialLanguage = language
+        selectedLanguage = language
     }
 
     func selectLanguage(_ language: ApplicationLanguage) {
@@ -53,6 +52,7 @@ final class ApplicationLanguageController {
         } else {
             defaults.set([language.rawValue], forKey: Self.appleLanguagesKey)
         }
+        selectedLanguage = language
     }
 
     func relaunchApplication() {

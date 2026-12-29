@@ -1,4 +1,3 @@
-import AppKit
 import ApplicationServices
 import Darwin
 import Foundation
@@ -19,40 +18,34 @@ enum PermissionManager {
     }
 
     static func hasFullDiskAccess() -> Bool {
-        if MessagesDatabaseReader().canOpen() {
-            return true
-        }
-
-        let mailDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mail", isDirectory: true)
-        if (try? FileManager.default.contentsOfDirectory(atPath: mailDir.path)) != nil {
-            return true
-        }
-
-        // Fallback for fresh Macs where neither Messages nor Mail has initialized local stores yet.
+        // Folder-scoped grants can make Mail or Messages readable without full disk access.
         let fd = open("/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
-        if fd >= 0 {
-            close(fd)
-            return true
-        }
-        return false
+        guard fd >= 0 else { return false }
+        close(fd)
+        return true
     }
 
     static func hasAccessibilityAccess(prompt: Bool = false) -> Bool {
-        let options = ["AXTrustedCheckOptionPrompt": prompt] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+        // Match GrantKit's all-applications check on macOS versions with per-app grants.
+        if #available(macOS 27.3, *),
+           let targetKey = loadAXConstant("kAXTrustedCheckOptionTargetBundleIdentifier") as String?,
+           let allAppsTarget = loadAXConstant("kAXTrustedCheckTargetAllApplications") as String? {
+            let options: [String: Any] = ["AXTrustedCheckOptionPrompt": prompt, targetKey: allAppsTarget]
+            return AXIsProcessTrustedWithOptions(options as CFDictionary)
+        }
+
+        if prompt {
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            return AXIsProcessTrustedWithOptions(options)
+        }
+        return AXIsProcessTrusted()
     }
 
-    static func openFullDiskAccessSettings() {
-        openSettingsURL("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
-    }
-
-    static func openAccessibilitySettings() {
-        openSettingsURL("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-    }
-
-    private static func openSettingsURL(_ rawURL: String) {
-        guard let url = URL(string: rawURL) else { return }
-        NSWorkspace.shared.open(url)
+    private static func loadAXConstant(_ symbolName: String) -> CFString? {
+        // Darwin's RTLD_DEFAULT searches the frameworks already loaded into the process.
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), symbolName) else {
+            return nil
+        }
+        return symbol.assumingMemoryBound(to: CFString.self).pointee
     }
 }

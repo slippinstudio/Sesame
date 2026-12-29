@@ -1,12 +1,22 @@
 {
-  "originHash" : "2db885a7fe076ffcf547b48b1fc2d375a70fc8d73a88c0b2c0b04c9ab71dd327",
+  "originHash" : "acd15c946ea8f730c56a8b668eaa47f08ac75dab259d613b849e7b75762b2be2",
   "pins" : [
     {
-      "identity" : "permissionflow",
+      "identity" : "grantkit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/jaywcjlove/PermissionFlow.git",
+      "location" : "https://github.com/slippinstudio/GrantKit.git",
       "state" : {
-        "revision" : "65434c9ae04dba97cf52c1dffbe3e4e62b547c82"
+        "revision" : "436da0ff219ad7b44f421ebf6a56879c10cf9f4f",
+        "version" : "1.0.4"
+      }
+    },
+    {
+      "identity" : "onboardkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/slippinstudio/OnboardKit.git",
+      "state" : {
+        "revision" : "9d3be714ac06a462407cf38b4639e234dc5aba32",
+        "version" : "1.0.3"
       }
     },
     {

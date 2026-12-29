@@ -3803,49 +3803,49 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Follow the visual guide to drag Sesame into System Settings."
+            "value": "Follow the visual guide to grant Sesame access in System Settings."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点击授权后，按照引导提示将 Sesame 拖入系统设置即可。"
+            "value": "点击授权后，按照引导提示在系统设置中完成授权即可。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "點擊授權後，依引導提示將 Sesame 拖入系統設定即可。"
+            "value": "點擊授權後，依引導提示在系統設定中完成授權即可。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ガイドに従って Sesame をシステム設定へドラッグしてください。"
+            "value": "ガイドに従ってシステム設定で Sesame のアクセスを許可してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "안내에 따라 Sesame를 시스템 설정으로 드래그하세요."
+            "value": "안내에 따라 시스템 설정에서 Sesame의 접근 권한을 허용하세요."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ziehen Sie Sesame gemäß der Anleitung in die Systemeinstellungen."
+            "value": "Folgen Sie der Anleitung, um Sesame in den Systemeinstellungen Zugriff zu gewähren."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suivez le guide visuel pour glisser Sesame dans Réglages Système."
+            "value": "Suivez le guide visuel pour autoriser l’accès de Sesame dans Réglages Système."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sigue la guía visual para arrastrar Sesame a Ajustes del Sistema."
+            "value": "Sigue la guía visual para conceder acceso a Sesame en Ajustes del Sistema."
           }
         }
       }
@@ -4214,6 +4214,162 @@
         }
       }
     },
+    "onboarding.permissions.required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Required"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必需"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必須"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "必須"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "필수"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erforderlich"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obligatoire"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obligatorio"
+          }
+        }
+      }
+    },
+    "onboarding.permissions.optional": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選用"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任意"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Facultatif"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opcional"
+          }
+        }
+      }
+    },
+    "onboarding.step_counter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %1$lld of %2$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %1$lld 步，共 %2$lld 步"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %1$lld 步，共 %2$lld 步"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ %1$lld / %2$lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 %2$lld단계 중 %1$lld단계"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritt %1$lld von %2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Étape %1$lld sur %2$lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso %1$lld de %2$lld"
+          }
+        }
+      }
+    },
     "onboarding.reopen": {
       "localizations": {
         "en": {
@@ -4418,6 +4574,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elige las fuentes y el modo de relleno. Puedes cambiarlo en Ajustes cuando quieras."
+          }
+        }
+      }
+    },
+    "onboarding.general.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startup & Updates"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动与更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動與更新"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動とアップデート"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시작 및 업데이트"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start & Updates"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrage et mises à jour"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicio y actualizaciones"
+          }
+        }
+      }
+    },
+    "onboarding.general.body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose launch behavior, app language, and update preferences. You can change these anytime in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置开机自启、界面语言与自动更新，之后随时可在设置中修改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定開機自動啟動、介面語言與自動更新，之後隨時可在設定中修改。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログイン時の起動、表示言語、自動アップデートを設定します。後から設定で変更できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인 시 실행, 표시 언어 및 자동 업데이트를 설정합니다. 나중에 설정에서 변경할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie Startverhalten, App-Sprache und Update-Einstellungen. Sie können dies später jederzeit in den Einstellungen ändern."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez le démarrage automatique, la langue et les mises à jour. Vous pourrez modifier cela dans les réglages."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige el inicio automático, el idioma y las actualizaciones. Puedes cambiarlo en cualquier momento en los ajustes."
           }
         }
       }
