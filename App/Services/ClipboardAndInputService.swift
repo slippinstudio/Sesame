@@ -87,12 +87,13 @@ final class ClipboardAndInputService {
         keyUp.post(tap: .cgSessionEventTap)
     }
 
-    func typeTextDirectly(_ text: String) async {
-        guard let source = CGEventSource(stateID: .privateState) else { return }
+    @discardableResult
+    func typeTextDirectly(_ text: String, shouldContinue: (@MainActor () -> Bool)? = nil) async -> Bool {
+        guard let source = CGEventSource(stateID: .privateState) else { return false }
         // Post one event pair per UTF-16 unit with a brief spacing so multi-box OTP fields
         // and Electron apps can advance focus between characters without dropping digits.
         for unit in text.utf16 {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, shouldContinue?() ?? true else { return false }
             var codeUnit = unit
             let virtualKey: CGKeyCode
             if let scalar = UnicodeScalar(unit), scalar.isASCII {
@@ -102,7 +103,7 @@ final class ClipboardAndInputService {
             }
             guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: true),
                   let keyUp = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: false) else {
-                continue
+                return false
             }
             keyDown.flags = []
             keyUp.flags = []
@@ -113,9 +114,10 @@ final class ClipboardAndInputService {
             do {
                 try await Task.sleep(nanoseconds: 10_000_000)
             } catch {
-                return
+                return false
             }
         }
+        return true
     }
 
     func pressReturn() {

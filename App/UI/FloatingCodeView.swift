@@ -9,10 +9,10 @@ enum PopoverArrowEdge: Sendable {
 
 private struct PopoverBubbleShape: Shape {
     let arrowEdge: PopoverArrowEdge
+    var arrowOffsetFromLeading: CGFloat = 28
     let cornerRadius: CGFloat = 11
     let arrowWidth: CGFloat = 14
     let arrowHeight: CGFloat = 7
-    let arrowOffsetFromLeading: CGFloat = 28
 
     func path(in rect: CGRect) -> Path {
         let topInset: CGFloat = arrowEdge == .top ? arrowHeight : 0
@@ -111,6 +111,7 @@ private struct PopoverMaterialBackground: NSViewRepresentable {
 struct FloatingCodeView: View {
     let event: VerificationCodeEvent
     let arrowEdge: PopoverArrowEdge
+    var arrowOffsetFromLeading: CGFloat = 28
     let onCopy: () -> Void
     let onFill: () -> Void
     let onClose: () -> Void
@@ -156,7 +157,10 @@ struct FloatingCodeView: View {
     }
 
     var body: some View {
-        let bubble = PopoverBubbleShape(arrowEdge: arrowEdge)
+        let bubble = PopoverBubbleShape(
+            arrowEdge: arrowEdge,
+            arrowOffsetFromLeading: arrowOffsetFromLeading
+        )
 
         ZStack(alignment: .trailing) {
             Button(action: onFill) {

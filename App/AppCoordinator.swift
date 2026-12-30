@@ -60,6 +60,8 @@ final class AppCoordinator {
     private var messageMonitor: MessageMonitorService?
     private var mailMonitor: MailMonitorService?
     private var floatingPanelController: FloatingCodePanelController?
+    private var eventDispatchTask: Task<Void, Never>?
+    private var testDispatchTask: Task<Void, Never>?
     private var activeInputTask: Task<Void, Never>?
     private var configSyncTask: Task<Void, Never>?
     private var configRevision: UInt64 = 0
@@ -106,6 +108,10 @@ final class AppCoordinator {
         configRevision &+= 1
         configSyncTask?.cancel()
         configSyncTask = nil
+        eventDispatchTask?.cancel()
+        eventDispatchTask = nil
+        testDispatchTask?.cancel()
+        testDispatchTask = nil
         activeInputTask?.cancel()
         activeInputTask = nil
         let messages = messageMonitor
@@ -244,7 +250,15 @@ final class AppCoordinator {
             preview: "482916",
             receivedAt: Date()
         )
-        showFloatingPanel(for: event)
+        testDispatchTask?.cancel()
+        testDispatchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let snapshot = await FloatingCodePanelController.probeCurrentInput()
+            guard !Task.isCancelled else { return }
+            let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let matchesFront = snapshot.targetPID != nil && snapshot.targetPID == currentFrontPID
+            self.showFloatingPanel(for: event, initialAnchor: matchesFront ? snapshot.floatingAnchor : nil)
+        }
     }
 
     private func syncMonitors() {
@@ -301,52 +315,102 @@ final class AppCoordinator {
         }
 
         let wantsAutoInput = config.autoPaste || config.directInput
-        let canAutoInput = wantsAutoInput
-            && PermissionManager.hasAccessibilityAccess(prompt: false)
-            && FloatingCodePanelController.hasFocusedTextInput()
+        let wantsFloating = config.floatingWindowEnabled
+        let hasAccessibility = PermissionManager.hasAccessibilityAccess(prompt: false)
 
-        if canAutoInput {
-            performAutoInput(for: event.code)
-        } else if config.autoCopy {
-            inputService.copy(event.code, restoreAfter: nil)
+        if !wantsAutoInput && !wantsFloating {
+            if config.autoCopy {
+                inputService.copy(event.code, restoreAfter: nil)
+            }
+            return
         }
 
-        if config.floatingWindowEnabled && !canAutoInput {
-            showFloatingPanel(for: event)
+        guard hasAccessibility else {
+            if config.autoCopy {
+                inputService.copy(event.code, restoreAfter: nil)
+            }
+            if wantsFloating {
+                showFloatingPanel(for: event, initialAnchor: nil)
+            }
+            return
+        }
+
+        testDispatchTask?.cancel()
+        testDispatchTask = nil
+        eventDispatchTask?.cancel()
+        eventDispatchTask = Task { @MainActor [weak self] in
+            let snapshot = await FloatingCodePanelController.probeCurrentInput()
+            guard !Task.isCancelled, let self else { return }
+            guard !self.inputService.isFrontmostAppIgnored(ignoredBundleIDs: self.config.ignoredBundleIDs) else {
+                AppLogger.shared.info("Frontmost app switched to ignoredBundleIDs during probe, skipping automation")
+                return
+            }
+
+            let currentFrontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            let targetMatches = snapshot.targetPID != nil && snapshot.targetPID == currentFrontPID
+            // Re-read config after the async probe so disabling auto-input mid-probe takes effect immediately.
+            let wantsAutoInputNow = self.config.autoPaste || self.config.directInput
+            let canAutoInput = wantsAutoInputNow
+                && snapshot.isEligibleForAutoInput
+                && targetMatches
+
+            if canAutoInput, let currentFrontPID {
+                self.performAutoInput(for: event.code, expectedPID: currentFrontPID)
+            } else if self.config.autoCopy {
+                self.inputService.copy(event.code, restoreAfter: nil)
+            }
+
+            if self.config.floatingWindowEnabled && !canAutoInput {
+                self.showFloatingPanel(
+                    for: event,
+                    initialAnchor: targetMatches ? snapshot.floatingAnchor : nil
+                )
+            }
         }
     }
 
-    private func performAutoInput(for code: String) {
+    private func performAutoInput(for code: String, expectedPID: pid_t) {
         let directInput = config.directInput
         let autoCopy = config.autoCopy
         let restoreClipboard = config.restoreClipboard
         let autoEnter = config.autoEnter
 
         activeInputTask?.cancel()
-        activeInputTask = Task { @MainActor in
+        activeInputTask = Task { @MainActor [weak self] in
+            let isTargetStillAllowed: @MainActor () -> Bool = { [weak self] in
+                guard let self else { return false }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == expectedPID else {
+                    return false
+                }
+                return !self.inputService.isFrontmostAppIgnored(ignoredBundleIDs: self.config.ignoredBundleIDs)
+            }
+
+            guard let self else { return }
             if directInput {
                 if autoCopy {
                     self.inputService.copy(code, restoreAfter: nil)
                 }
-                await self.inputService.typeTextDirectly(code)
+                guard isTargetStillAllowed() else { return }
+                let typedAll = await self.inputService.typeTextDirectly(code, shouldContinue: isTargetStillAllowed)
+                guard typedAll else { return }
             } else {
                 // Always snapshot when restoreClipboard is enabled so autoCopy=true still restores cleanly.
                 let restoreDelay: TimeInterval? = restoreClipboard ? 1.5 : nil
                 self.inputService.copy(code, restoreAfter: restoreDelay)
                 try? await Task.sleep(nanoseconds: 35_000_000)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, isTargetStillAllowed() else { return }
                 self.inputService.pasteCommandV()
             }
 
             if autoEnter {
                 try? await Task.sleep(nanoseconds: 220_000_000)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, isTargetStillAllowed() else { return }
                 self.inputService.pressReturn()
             }
         }
     }
 
-    private func showFloatingPanel(for event: VerificationCodeEvent) {
+    private func showFloatingPanel(for event: VerificationCodeEvent, initialAnchor: FloatingAnchor?) {
         if floatingPanelController == nil {
             floatingPanelController = FloatingCodePanelController()
         }
@@ -355,6 +419,11 @@ final class AppCoordinator {
         floatingPanelController?.show(
             event: event,
             timeout: timeout,
+            initialAnchor: initialAnchor,
+            isFrontmostAppIgnored: { [weak self] in
+                guard let self else { return false }
+                return self.inputService.isFrontmostAppIgnored(ignoredBundleIDs: self.config.ignoredBundleIDs)
+            },
             onCopy: { [weak self] in
                 self?.inputService.copy(event.code)
             },
