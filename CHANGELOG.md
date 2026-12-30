@@ -4,6 +4,19 @@ All notable changes to Sesame are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-30
+
+### Changed
+- Upgraded floating panel positioning to a 4-tier anchor strategy (exact caret bounds including WebKit `AXSelectedTextMarkerRange`, compact input field bounds, mouse location fallback, and top-right fallback) with dynamic arrow edge and leading offset alignment.
+- Added smart focus following that tracks application/input changes and display visible-frame updates while pausing on hover or manual drag, and stops following into apps listed in `ignoredBundleIDs`.
+- Moved AX focus probing off the main actor onto a dedicated cancellable serial queue with a `0.15s` messaging timeout, unified initial auto-input eligibility and floating anchor lookup into a single async probe, and added lazy Chromium/Electron accessibility activation with a brief post-activation retry.
+
+### Fixed
+- Tightened editable element detection to reject non-text controls and read-only fields while properly recognizing `AXSecureTextField` via `kAXSubroleAttribute`.
+- Validated caret bounds against the screen visible frame and owning field bounds to reject degenerate zero-origin or off-viewport carets and allow L2 fallback.
+- Enforced target PID consistency and re-checked frontmost/ignored app state and live auto-input config before sending paste, direct keystrokes, or Return; suppressed `autoEnter` when direct input terminates early.
+- Fixed stale follow-probe cancellation/in-flight races, double-rendered arrow flips when resizing from `.none`, refreshed popover shadows on arrow changes, and decoupled test preview dispatch from real code events.
+
 ## [0.1.0] - 2026-12-29
 
 ### Changed
