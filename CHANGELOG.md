@@ -4,6 +4,14 @@ All notable changes to Sesame are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-31
+
+### Changed
+- Upgraded `OnboardKit` from `1.0.3` to `1.0.5` (pinned to exact version `1.0.5`) and migrated permission row icons to the `.system(...)` API.
+
+### Fixed
+- Bundled `GrantKit-LICENSE.txt`, `GrantKit-NOTICE.txt`, and `OnboardKit-LICENSE.txt` into `Contents/Resources/` and added byte-for-byte license checks to the release workflow.
+
 ## [0.1.1] - 2026-12-30
 
 ### Changed
