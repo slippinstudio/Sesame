@@ -114,7 +114,7 @@ final class OnboardingWindowController {
             items: [
                 .init(
                     id: "fullDiskAccess",
-                    systemImage: "internaldrive",
+                    icon: .system("internaldrive"),
                     title: String(localized: "settings.permissions.fda.title"),
                     description: String(localized: "settings.permissions.fda.detail"),
                     isRequired: true,
@@ -127,7 +127,7 @@ final class OnboardingWindowController {
                 ),
                 .init(
                     id: "accessibility",
-                    systemImage: "accessibility",
+                    icon: .system("accessibility"),
                     title: String(localized: "settings.permissions.accessibility.title"),
                     description: String(localized: "settings.permissions.accessibility.detail"),
                     isRequired: false,
