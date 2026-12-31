@@ -249,6 +249,13 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist")" = 'true'
           test "$(/usr/libexec/PlistBuddy -c 'Print :SesameUpdateChannel' "$app/Contents/Info.plist")" = "$CHANNEL"
           test "$(/usr/libexec/PlistBuddy -c 'Print :AppUpdaterEnabled' "$app/Contents/Info.plist")" = 'YES'
+          for notice in \
+            OnboardKit-LICENSE.txt \
+            GrantKit-LICENSE.txt \
+            GrantKit-NOTICE.txt; do
+            test -f "$app/Contents/Resources/$notice"
+            cmp -s "App/Resources/$notice" "$app/Contents/Resources/$notice"
+          done
           codesign --verify --strict --all-architectures --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -q 'flags=.*runtime'
           for component in \
